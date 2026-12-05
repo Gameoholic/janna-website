@@ -35,6 +35,29 @@ WhatsApp selector is in the `WA` block.
 - Saved state is remembered per message (WhatsApp's localStorage), so a second
   tap says «Уже сохранено в …» instead of saving twice.
 
+### When it doesn't work on her PC: read its self-reports
+
+`main.js` reports to `POST /ext/diag` (public, size-capped, rate-limited,
+write-only; stored in `data/logs/ext-diag.jsonl`). Read them in **/dev → WhatsApp
+extension reports**:
+- `boot`: it was injected (Chrome version, whether the token is there).
+- `summary` (~20s after load) and `summary-still-nothing` (2 min, only if no
+  button yet): row strategy used, counts per selector, all `data-icon` names in
+  the chat, scrubbed `data-id` samples, tag/attribute shapes of the last rows,
+  recent errors. No message text.
+- `error`: stage + message + stack (grab, upload, scan, place…).
+- `saved`: kind + blob type/size on success.
+
+**No `boot` at all** after a deploy means the fetch from the WhatsApp page to
+her server is blocked (e.g. WhatsApp's CSP `connect-src` applying to the
+isolated world). Then uploads can't work either and we need a shell change
+(route requests through the background page).
+
+Dev-only visual debug on her PC: in DevTools on web.whatsapp.com run
+`localStorage.setItem('janna-ext-debug','1')` and reload: message rows get an
+orange dashed outline, detected bubbles a blue one, and a live counter appears
+top-right.
+
 ## Step 1: the dummy
 
 ## How it updates itself

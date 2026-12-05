@@ -210,6 +210,7 @@ export function DevApp() {
   const [codes, setCodes] = useState<{ code: string; note: string; usedAt: number | null; url: string }[]>([]);
   const [shares, setShares] = useState<{ token: string; fileName: string; url: string }[]>([]);
   const [logs, setLogs] = useState('');
+  const [extDiag, setExtDiag] = useState('');
   const [note, setNote] = useState('');
   const [message, setMessage] = useState('');
   const [leads, setLeads] = useState('');
@@ -973,6 +974,29 @@ export function DevApp() {
             {savingModel ? 'Reloading…' : 'Save'}
           </button>
         </div>
+      </div>
+
+      <div className="card">
+        <h2>WhatsApp extension reports</h2>
+        <p className="muted small">
+          Self-reports from the extension on her PC: what it found on WhatsApp Web, and any error with its stack. One
+          summary ~20s after every load, plus errors. No message text. On her PC, set{' '}
+          <code>localStorage.setItem('janna-ext-debug','1')</code> on web.whatsapp.com to outline detected messages.
+        </p>
+        <button
+          className="btn btn-compact"
+          onClick={async () => {
+            const res = await fetch('/api/admin/ext-diag?limit=30');
+            setExtDiag(await res.text());
+          }}
+        >
+          Load last 30 reports
+        </button>
+        {extDiag ? (
+          <pre style={{ fontSize: 12, overflowX: 'auto', maxHeight: 600, background: '#101418', color: '#D1E7DD', padding: 12, borderRadius: 8 }}>
+            {extDiag}
+          </pre>
+        ) : null}
       </div>
 
       <div className="card">
