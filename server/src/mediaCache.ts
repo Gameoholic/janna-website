@@ -4,8 +4,10 @@ import { now } from './util';
 import { log } from './log';
 
 /**
- * Smart offline cache for her videos — the server's small part. The caching
- * itself happens on her device (web/src/shared/mediaCache.ts + sw.js); the
+ * Offline videos — the server's small part. The saving itself happens in the
+ * Android app (android/…/media/VideoStore.kt), which keeps every video she
+ * plays as a file while the phone has room. (The website's own piece-by-piece
+ * cache was removed: serving video through it made playback stutter.) The
  * server only hands out the rules and remembers what each device last said
  * it holds, so /dev can show it. Nothing here is ever shown to her.
  */
@@ -16,18 +18,17 @@ export interface MediaCachePolicy {
   keepDays: number;
   /** Files bigger than this are never kept. */
   maxFileMB: number;
-  /** Total budget per device; least recently played go first beyond it. */
-  maxTotalMB: number;
 }
 
 export const DEFAULT_MEDIA_CACHE_POLICY: MediaCachePolicy = {
   enabled: true,
   keepDays: 7,
-  maxFileMB: 300,
-  maxTotalMB: 2000,
+  maxFileMB: 1024,
 };
 
-const POLICY_KEY = 'media_cache_policy';
+// v2: the old key held the web cache's 300 MB file limit and 2000 MB total
+// budget. The app's rule is 1 GB per file and "while the phone has room".
+const POLICY_KEY = 'media_cache_policy_v2';
 const REPORT_PREFIX = 'media_cache_report:';
 
 export function mediaCachePolicy(): MediaCachePolicy {
@@ -46,14 +47,14 @@ export function setMediaCachePolicy(input: unknown): MediaCachePolicy | string {
   const next = { ...mediaCachePolicy() };
   const body = input as Record<string, unknown>;
   if (body.enabled !== undefined) next.enabled = Boolean(body.enabled);
-  const num = (key: 'keepDays' | 'maxFileMB' | 'maxTotalMB', min: number, max: number): string | null => {
+  const num = (key: 'keepDays' | 'maxFileMB', min: number, max: number): string | null => {
     if (body[key] === undefined) return null;
     const n = Number(body[key]);
     if (!Number.isFinite(n) || n < min || n > max) return `${key} must be between ${min} and ${max}`;
     next[key] = Math.floor(n);
     return null;
   };
-  const error = num('keepDays', 1, 365) || num('maxFileMB', 1, 10000) || num('maxTotalMB', 50, 100000);
+  const error = num('keepDays', 1, 365) || num('maxFileMB', 1, 10000);
   if (error) return error;
   setSetting(POLICY_KEY, JSON.stringify(next));
   log.info(`media cache policy: ${JSON.stringify(next)}`);

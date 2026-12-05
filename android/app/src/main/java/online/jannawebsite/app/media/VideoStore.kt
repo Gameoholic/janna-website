@@ -18,14 +18,16 @@ import java.util.concurrent.TimeUnit
  * Her offline videos, as real files in the app's private storage (which the
  * OS never clears the way it clears a browser's cache).
  *
- * Same rule as the website's smart cache (web/src/shared/mediaCache.ts),
- * with the numbers still coming from /dev (/api/media-cache/policy):
+ * The rule (numbers from /dev, /api/media-cache/policy):
  *   - Whatever she plays is downloaded in full, in the background
- *     (WorkManager: survives the app being closed, resumes after a drop).
+ *     (WorkManager: survives the app being closed, resumes after a drop),
+ *     while the player streams it straight from the server as usual.
+ *   - Once complete and its size verified, it plays from the phone.
  *   - Playing it again refreshes it. Not played for keepDays → removed.
- *   - Bigger than maxFileMB → never kept.
- *   - Over maxTotalMB (or the phone short on space) → least recently played go
- *     first. The one playing right now is never removed.
+ *   - Bigger than maxFileMB (default 1 GB) → never kept.
+ *   - Kept while the phone has room: at least max(1 GB, 10% of storage) is
+ *     always left free; to make room, least recently played go first. The
+ *     one playing right now is never removed.
  * She sees none of it: a stored video simply plays, with or without signal.
  *
  * Layout: files/videos/<id>.json (meta), <id>.part while downloading,
@@ -36,7 +38,7 @@ object VideoStore {
     private const val PREFS = "videos"
     private const val KEY_POLICY = "policy"
 
-    data class Policy(val enabled: Boolean, val keepDays: Int, val maxFileMB: Int, val maxTotalMB: Int)
+    data class Policy(val enabled: Boolean, val keepDays: Int, val maxFileMB: Int)
 
     data class Meta(
         val id: String,
@@ -78,7 +80,7 @@ object VideoStore {
         val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_POLICY, null)
         val o = try { if (raw != null) JSONObject(raw) else JSONObject() } catch (_: Exception) { JSONObject() }
         return Policy(
-            o.optBoolean("enabled", true), o.optInt("keepDays", 7), o.optInt("maxFileMB", 300), o.optInt("maxTotalMB", 2000),
+            o.optBoolean("enabled", true), o.optInt("keepDays", 7), o.optInt("maxFileMB", 1024),
         )
     }
 
@@ -124,6 +126,7 @@ object VideoStore {
         if (!policy(ctx).enabled) return
         val meta = readMeta(ctx, id) ?: Meta(id)
         if (meta.tooBig && meta.size > policy(ctx).maxFileMB * MB) return
+        meta.tooBig = false // the limit may have been raised since
         meta.playedAt = System.currentTimeMillis()
         writeMeta(ctx, meta)
         enqueue(ctx, id)
@@ -132,27 +135,6 @@ object VideoStore {
     /** She paused, left the video, or left the app. */
     fun noteClosed(id: String) {
         if (currentId == id) currentId = null
-    }
-
-    /**
-     * She is watching something that streams from the server right now (not a
-     * stored copy). Downloads step aside meanwhile, so the player gets the
-     * whole connection — see VideoDownloadWorker.
-     */
-    fun playerStreaming(ctx: Context): Boolean {
-        val id = currentId ?: return false
-        return completeFile(ctx, id) == null
-    }
-
-    /** Queue another run after the current one for this id finishes. */
-    fun requeue(ctx: Context, id: String) {
-        val req = OneTimeWorkRequestBuilder<VideoDownloadWorker>()
-            .setInputData(workDataOf(VideoDownloadWorker.KEY_ID to id))
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 20, TimeUnit.SECONDS)
-            .addTag("video-download")
-            .build()
-        WorkManager.getInstance(ctx).enqueueUniqueWork("dl-$id", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
 
     fun enqueue(ctx: Context, id: String) {
@@ -168,13 +150,36 @@ object VideoStore {
     /** Re-queue anything unfinished (after a reboot, a long offline spell, a policy change). */
     fun resumeAll(ctx: Context) {
         if (!policy(ctx).enabled) return
-        for (m in all(ctx)) if (!m.complete && !m.tooBig) enqueue(ctx, m.id)
+        val max = policy(ctx).maxFileMB * MB
+        for (m in all(ctx)) if (!m.complete && !(m.tooBig && m.size > max)) enqueue(ctx, m.id)
+    }
+
+    /** Space that is never used for videos: max(1 GB, 10% of the phone's storage). */
+    private fun margin(ctx: Context): Long = maxOf(1024 * MB, ctx.filesDir.totalSpace / 10)
+
+    /** The phone still has more free than the safety margin. */
+    fun hasFreeMargin(ctx: Context): Boolean = ctx.filesDir.usableSpace > margin(ctx)
+
+    /**
+     * Room for [bytes] more, keeping the margin free: drops least recently
+     * played videos (never [keepId] or the one on screen) until it fits.
+     * False if it can't fit even then — nothing more is saved for now.
+     */
+    fun makeRoom(ctx: Context, bytes: Long, keepId: String): Boolean = synchronized(lock) {
+        val need = { ctx.filesDir.usableSpace - bytes > margin(ctx) }
+        if (need()) return true
+        val victims = all(ctx).filter { it.id != keepId && it.id != currentId }.sortedBy { it.playedAt }
+        for (m in victims) {
+            delete(ctx, m.id)
+            if (need()) return true
+        }
+        false
     }
 
     private fun storedBytes(ctx: Context, m: Meta): Long =
         if (m.complete) dataFile(ctx, m.id).length() else partFile(ctx, m.id).length()
 
-    /** Not played for keepDays → gone; then least recently played until within budget. */
+    /** Not played for keepDays → gone; then least recently played while the phone is short on space. */
     fun evict(ctx: Context) {
         val p = policy(ctx)
         val metas = all(ctx)
@@ -189,17 +194,11 @@ object VideoStore {
             if (m.playedAt < cutoff || (m.size > 0 && m.size > p.maxFileMB * MB)) delete(ctx, m.id) else keep.add(m)
         }
         keep.sortBy { it.playedAt }
-        var total = keep.sumOf { storedBytes(ctx, it) }
-        val free = ctx.filesDir.usableSpace
-        // Never take the phone's last bit of space: keep at least 1 GB free.
-        var over = total > p.maxTotalMB * MB || free < 1024 * MB
+        // The phone itself is running out (other apps, photos): give space back.
         for (m in keep) {
-            if (!over) break
+            if (hasFreeMargin(ctx)) break
             if (m.id == currentId) continue
-            val bytes = storedBytes(ctx, m)
             delete(ctx, m.id)
-            total -= bytes
-            over = total > p.maxTotalMB * MB || ctx.filesDir.usableSpace < 1024 * MB
         }
     }
 

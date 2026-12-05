@@ -276,12 +276,8 @@ export function VideoPlayer(props: {
       wantPlayRef.current = true;
       setPlaying(true);
       setStarted(true);
-      // Whatever she plays is kept on the phone for next time (mediaCache.ts),
-      // fetched ahead of where she is in it.
-      notePlayed(props.src, () => {
-        const media = getMedia();
-        return media && media.duration > 0 ? media.currentTime / media.duration : 0;
-      });
+      // In the Android app, whatever she plays is saved on the phone for next time.
+      notePlayed(props.src);
     },
     onPause: () => {
       // A reload during recovery is not her pausing — keep the intent and the

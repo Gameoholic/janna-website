@@ -9,10 +9,14 @@ do reliably:
   background, after the app is closed, resuming after a signal drop, continuing
   after a reboot. Once complete, the app answers the player's `/api/media/<id>`
   requests from the file (`MediaInterceptor`), with or without signal. Not yet
-  complete → it streams exactly as on the website. Same rules as the web cache,
-  numbers still set in /dev (`keepDays`, `maxFileMB`, `maxTotalMB`, on/off);
-  plus at least 1 GB of the phone is always left free. What the phone holds is
-  reported to /dev like the website's cache.
+  complete → the player goes straight to the network, untouched, while the
+  download runs alongside. Rules (set in /dev): on/off, `keepDays` (not played
+  for that long → removed), `maxFileMB` (default 1024 = 1 GB; bigger files
+  are never saved). No total budget: it keeps saving while the phone has room,
+  always leaving max(1 GB, 10% of storage) free, dropping least recently
+  played first. What the phone holds is reported to /dev. (The website's own
+  piece-by-piece video cache was removed: serving video through it made
+  playback stutter.)
 - **Reminders as real phone alarms.** Web Push does **not** work inside an
   Android WebView (no `PushManager`/`Notification` there), so the PWA's
   push path can't reach the app. Instead of a silent downgrade (or adding FCM,

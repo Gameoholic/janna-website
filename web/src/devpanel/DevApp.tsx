@@ -27,7 +27,6 @@ interface MediaCachePolicy {
   enabled: boolean;
   keepDays: number;
   maxFileMB: number;
-  maxTotalMB: number;
 }
 
 interface MediaCacheState {
@@ -219,7 +218,7 @@ export function DevApp() {
   const [retention, setRetention] = useState('7');
   const [mediaCache, setMediaCache] = useState<MediaCacheState | null>(null);
   const [apkVersion, setApkVersion] = useState<number | null>(null);
-  const [mcForm, setMcForm] = useState({ enabled: true, keepDays: '7', maxFileMB: '300', maxTotalMB: '2000' });
+  const [mcForm, setMcForm] = useState({ enabled: true, keepDays: '7', maxFileMB: '1024' });
   const [deployStatus, setDeployStatus] = useState<DeployStatus | null>(null);
   const [deployJob, setDeployJob] = useState<DeployJob | null>(null);
   const pollRef = useRef<number | null>(null);
@@ -264,7 +263,6 @@ export function DevApp() {
         enabled: mc.policy.enabled,
         keepDays: String(mc.policy.keepDays),
         maxFileMB: String(mc.policy.maxFileMB),
-        maxTotalMB: String(mc.policy.maxTotalMB),
       });
       const codesRes = await api.get<{ codes: typeof codes }>('/api/admin/setup-codes');
       setCodes(codesRes.codes);
@@ -683,13 +681,14 @@ export function DevApp() {
       </div>
 
       <div className="card" style={{ marginBottom: 18 }}>
-        <h2>Offline videos (smart cache)</h2>
+        <h2>Offline videos (Android app)</h2>
         <p className="muted small">
-          Every video/audio she plays from Файлы is kept on that device (saved as it streams, the
-          rest filled in the background while an app is open) so it plays with no signal — the ממד.
-          Removed after it hasn&apos;t been played for the set number of days; beyond the budget the
-          least recently played go first. She sees none of this. Each device reports what it holds
-          at most once a minute while an app is open.
+          In the Android app, every video she plays is downloaded in full in the background and,
+          once complete, played from the phone — with or without signal (the ממד). Until then it
+          streams straight from the server. Kept while the phone has room (at least 1 GB / 10% is
+          always left free; least recently played go first), removed after it hasn&apos;t been played
+          for the set number of days. The website no longer caches videos (that cache made playback
+          stutter). She sees none of this.
         </p>
         <div className="row" style={{ flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
           <label>
@@ -704,7 +703,6 @@ export function DevApp() {
             [
               ['keepDays', 'Remove if not played for (days)'],
               ['maxFileMB', 'Skip files over (MB)'],
-              ['maxTotalMB', 'Budget per device (MB)'],
             ] as const
           ).map(([key, label]) => (
             <label key={key}>
@@ -731,7 +729,6 @@ export function DevApp() {
                       enabled: mcForm.enabled,
                       keepDays: Number(mcForm.keepDays),
                       maxFileMB: Number(mcForm.maxFileMB),
-                      maxTotalMB: Number(mcForm.maxTotalMB),
                     },
                   }),
                 });
@@ -754,7 +751,7 @@ export function DevApp() {
           <div key={d.deviceId} style={{ borderTop: '1px solid var(--line)', padding: '8px 0' }}>
             <div>
               <b>{d.deviceName}</b> — reported {new Date(d.reportedAt).toLocaleString()}
-              {d.usage !== null && d.quota ? ` · browser storage ${fmtBytes(d.usage)} of ${fmtBytes(d.quota)}` : ''}
+              {d.usage !== null && d.quota ? ` · saved ${fmtBytes(d.usage)} · phone free+saved ${fmtBytes(d.quota)}` : ''}
               {d.persisted !== null ? ` · persistent: ${d.persisted ? 'yes' : 'no'}` : ''}
               {d.appVersion
                 ? ` · Android app v${d.appVersion}${apkVersion && apkVersion > d.appVersion ? ' (update offered)' : ' (latest)'}`
