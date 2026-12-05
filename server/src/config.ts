@@ -53,3 +53,9 @@ export const UPDATER_TOKEN = process.env.UPDATER_TOKEN || '';
 // Timezone used for Russian-language date strings composed on the server
 // (push notification bodies). Defaults to the server's local timezone.
 export const TIMEZONE = process.env.TZ_NAME || Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// Chrome extension (docs/EXTENSION.md): the unpacked shell folder and the
+// remote logic it fetches at runtime (served by routes/ext.ts).
+export const EXTENSION_DIR = process.env.EXTENSION_DIR
+  ? path.resolve(process.env.EXTENSION_DIR)
+  : path.join(ROOT, 'extension');
