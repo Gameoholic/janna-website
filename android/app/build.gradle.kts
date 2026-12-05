@@ -33,6 +33,9 @@ android {
         versionName = "1." + buildMinutes
         buildConfigField("String", "ORIGIN", "\"$jannaOrigin\"")
         manifestPlaceholders["jannaHost"] = jannaOrigin.substringAfter("://").substringBefore("/").substringBefore(":")
+        // Plain http only to the app's own 127.0.0.1 video server, plus a local
+        // test server when built with -PjannaOrigin=http://10.0.2.2:8099.
+        manifestPlaceholders["netConfig"] = if (jannaOrigin.startsWith("http://")) "network_security_test" else "network_security"
     }
 
     signingConfigs {

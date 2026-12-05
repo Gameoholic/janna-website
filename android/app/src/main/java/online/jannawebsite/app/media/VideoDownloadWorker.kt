@@ -16,7 +16,7 @@ import java.net.URLEncoder
  * going after the app is closed or the phone restarts.
  *
  * It runs alongside the player, which meanwhile streams straight from the
- * server untouched (MediaInterceptor only steps in once this file is
+ * server untouched (LocalMediaServer only steps in once this file is
  * complete). Daniel measured plenty of bandwidth for both.
  */
 class VideoDownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {

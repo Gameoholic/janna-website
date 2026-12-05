@@ -21,6 +21,7 @@ import { adminRouter } from './routes/admin';
 import { extRouter } from './routes/ext';
 import { extBridge } from './extAuth';
 import { mediaCacheRouter } from './mediaCache';
+import { playbackLogRouter } from './playbackLog';
 import { appRouter, assetLinksRouter } from './routes/app';
 import { ensureWhisperService } from './whisper';
 import { backfillPlaybackProxies } from './playbackProxy';
@@ -76,6 +77,7 @@ api.use(voiceRouter);
 api.use(remindersRouter);
 api.use(mediaCacheRouter);
 api.use(appRouter);
+api.use(playbackLogRouter);
 app.use('/api', extBridge, deviceAuth, api); // extBridge: WhatsApp extension (CORS + token)
 
 // ---- Static frontends (the four apps + root chooser + dev panel) ----

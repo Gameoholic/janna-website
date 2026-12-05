@@ -20,6 +20,21 @@ export function mediaIdFromSrc(src: string): string | null {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
+/**
+ * What the player should load: in the app, a fully saved video comes from the
+ * phone's own server (http://127.0.0.1…, LocalMediaServer.kt); anything else
+ * (or in a browser) is `src` itself, from the network.
+ */
+export function playableSrc(src: string): string {
+  const id = mediaIdFromSrc(src);
+  return (id && inNativeApp && nativeApp.localUrl(id)) || src;
+}
+
+/** The player is reading the phone's saved copy, not the network. */
+export function isLocalSrc(src: string): boolean {
+  return src.indexOf('http://127.0.0.1:') === 0;
+}
+
 /** Kept for AppShell's call; there is nothing to start on the page any more. */
 export function startMediaCache(): void {
   /* no-op */

@@ -7,8 +7,11 @@ do reliably:
 - **Offline videos as real files.** Every video she plays is downloaded in full
   into the app's private storage (`files/videos/`) by WorkManager: in the
   background, after the app is closed, resuming after a signal drop, continuing
-  after a reboot. Once complete, the app answers the player's `/api/media/<id>`
-  requests from the file (`MediaInterceptor`), with or without signal. Not yet
+  after a reboot. Once complete, the player loads it from the phone's own
+  loopback server (`LocalMediaServer`, http://127.0.0.1 with real Range/206;
+  the page asks `JannaAndroid.localUrl(id)`), with or without signal. Not
+  `shouldInterceptRequest`: WebView re-applies the Range to an intercepted
+  stream, so every seek got the wrong bytes and saved videos stuttered. Not yet
   complete → the player goes straight to the network, untouched, while the
   download runs alongside. Rules (set in /dev): on/off, `keepDays` (not played
   for that long → removed), `maxFileMB` (default 1024 = 1 GB; bigger files
@@ -127,7 +130,7 @@ app/src/main/java/online/jannawebsite/app/
   SyncWorker.kt          15-minute background upkeep
   media/VideoStore.kt    rules: what's kept, eviction, /dev report
   media/VideoDownloadWorker.kt  resumable full download
-  media/MediaInterceptor.kt     serves stored files with Range support
+  media/LocalMediaServer.kt     127.0.0.1 server that plays stored files (Range/206)
   alarm/Alarms.kt        schedule → AlarmManager, ringing, OK/snooze
   alarm/AlarmWatchWorker.kt     "answered elsewhere?" while ringing
   alarm/Receivers.kt     alarm fire, notification buttons, reboot

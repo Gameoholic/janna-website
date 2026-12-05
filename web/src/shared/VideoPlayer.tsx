@@ -3,6 +3,7 @@ import {
   MutableRefObject,
   PointerEvent as ReactPointerEvent,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -10,8 +11,9 @@ import { IconCheck, IconCompress, IconExpand, IconNote, IconPause, IconPlay } fr
 import { MenuItem, useMenu } from './ContextMenu';
 import { fmtDuration } from './russian';
 import { t } from './i18n';
-import { noteClosed, notePaused, notePlayed } from './mediaCache';
+import { isLocalSrc, noteClosed, notePaused, notePlayed, playableSrc } from './mediaCache';
 import { nativeApp } from './nativeApp';
+import { trackPlayback } from './playbackLog';
 
 /** Cross-browser fullscreen bits — Chrome109/Win7 and Android Chrome both
  * support the standard API, but feature-detect anyway and hide the button
@@ -123,6 +125,17 @@ export function VideoPlayer(props: {
   const stallPosRef = useRef(-1);
   const [weakNetwork, setWeakNetwork] = useState(false);
 
+  /*
+   * Android app: a video already saved on the phone plays from there (fixed
+   * for this src, so a download finishing mid-play doesn't restart it). If
+   * the phone's copy fails — removed meanwhile, say — carry on from the
+   * network at the same second.
+   */
+  const savedSrc = useMemo(() => playableSrc(props.src), [props.src]);
+  const [localFailedFor, setLocalFailedFor] = useState<string | null>(null);
+  const playSrc = savedSrc !== props.src && localFailedFor !== props.src ? savedSrc : props.src;
+  const fallbackPendingRef = useRef(false);
+
   const clearRetry = () => {
     if (retryTimerRef.current !== null) window.clearTimeout(retryTimerRef.current);
     retryTimerRef.current = null;
@@ -190,6 +203,11 @@ export function VideoPlayer(props: {
     const code = media.error?.code;
     // 1 = aborted by us (load() during a retry) — not a failure.
     if (code === 1) return;
+    if (isLocalSrc(media.currentSrc || playSrc)) {
+      fallbackPendingRef.current = true;
+      setLocalFailedFor(props.src);
+      return;
+    }
     if (code === 2) {
       beginRecovery(false);
       return;
@@ -223,9 +241,22 @@ export function VideoPlayer(props: {
     lastTimeRef.current = 0;
     endRecovery();
     const src = props.src;
-    return () => noteClosed(src);
+    const media = getMedia();
+    const untrack = media ? trackPlayback(media, src) : () => undefined; // dev-only stall log
+    return () => {
+      untrack();
+      noteClosed(src);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.src]);
+
+  // Switched from the phone's copy to the network: pick up at the same second.
+  useEffect(() => {
+    if (!fallbackPendingRef.current) return;
+    fallbackPendingRef.current = false;
+    beginRecovery(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playSrc]);
 
   /*
    * Stall watchdog. When the phone switches network the old connection
@@ -540,7 +571,7 @@ export function VideoPlayer(props: {
           </div>
           <audio
             ref={audioElRef}
-            src={props.src}
+            src={playSrc}
             preload="metadata"
             {...mediaEvents}
             onLoadedMetadata={(e) => setDurationMs(e.currentTarget.duration * 1000)}
@@ -550,7 +581,7 @@ export function VideoPlayer(props: {
       ) : (
         <video
           ref={videoElRef}
-          src={props.src}
+          src={playSrc}
           poster={props.poster}
           playsInline
           preload="metadata"

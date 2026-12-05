@@ -29,6 +29,24 @@ interface MediaCachePolicy {
   maxFileMB: number;
 }
 
+interface PlaybackEntry {
+  at: string;
+  device: string | null;
+  fileId: string | null;
+  source: 'disk' | 'network';
+  player: 'app' | 'browser';
+  appVersion: number | null;
+  watchedMs: number | null;
+  stalls: number | null;
+  stallMs: number | null;
+  longestStallMs: number | null;
+  startupMs: number | null;
+  recoveries: number | null;
+  errors: number | null;
+  dropped: number | null;
+  frames: number | null;
+}
+
 interface MediaCacheState {
   policy: MediaCachePolicy;
   devices: {
@@ -245,6 +263,15 @@ export function DevApp() {
     }
   }, []);
 
+  const [playback, setPlayback] = useState<PlaybackEntry[]>([]);
+  const loadPlayback = useCallback(async () => {
+    try {
+      setPlayback((await api.get<{ entries: PlaybackEntry[] }>('/api/admin/playback-log')).entries);
+    } catch {
+      /* older server: no log */
+    }
+  }, []);
+
   const loadAll = useCallback(async () => {
     try {
       const data = await api.get<Overview>('/api/admin/overview');
@@ -256,6 +283,7 @@ export function DevApp() {
       setDeleted(await api.get<DeletedItems>('/api/admin/deleted'));
       const mc = await api.get<MediaCacheState>('/api/admin/media-cache');
       setMediaCache(mc);
+      void loadPlayback();
       fetch('/app.version', { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : null))
         .then((v: { versionCode?: number | null } | null) => setApkVersion(typeof v?.versionCode === 'number' ? v.versionCode : null))
@@ -767,6 +795,32 @@ export function DevApp() {
                 {f.playedAt ? ` · last played ${new Date(f.playedAt).toLocaleString()}` : ''}
               </div>
             ))}
+          </div>
+        ))}
+      </div>
+
+      <div className="card" style={{ marginBottom: 18 }}>
+        <h2>Playback log</h2>
+        <p className="muted small">
+          Each stretch of watching: where it played from (disk = the app&apos;s saved file), stalls and dropped frames.
+        </p>
+        <button className="btn btn-compact" onClick={() => void loadPlayback()}>
+          Refresh
+        </button>
+        {playback.length === 0 ? <p className="muted small">Nothing logged yet.</p> : null}
+        {playback.slice(0, 50).map((p, i) => (
+          <div key={i} className="small" style={{ borderTop: '1px solid var(--line)', padding: '4px 0' }}>
+            {new Date(p.at).toLocaleString()} · {p.device ?? '?'} · {p.player}
+            {p.appVersion ? ` v${p.appVersion}` : ''} · <b>{p.source}</b> · {p.fileId} · watched{' '}
+            {Math.round((p.watchedMs ?? 0) / 1000)}s ·{' '}
+            <b style={{ color: p.stalls ? 'var(--danger)' : undefined }}>
+              {p.stalls ?? 0} stalls ({Math.round((p.stallMs ?? 0) / 1000)}s, longest{' '}
+              {Math.round((p.longestStallMs ?? 0) / 100) / 10}s)
+            </b>
+            {p.startupMs !== null ? ` · start ${p.startupMs}ms` : ''}
+            {p.recoveries ? ` · ${p.recoveries} reloads` : ''}
+            {p.errors ? ` · ${p.errors} errors` : ''}
+            {p.frames ? ` · dropped ${p.dropped}/${p.frames} frames` : ''}
           </div>
         ))}
       </div>

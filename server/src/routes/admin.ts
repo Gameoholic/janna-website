@@ -18,6 +18,7 @@ import { expiredFileCount, purgeCutoff, retentionDays, setRetentionDays } from '
 import { importDocumentFile } from '../documentImport';
 import { mediaCachePolicy, mediaCacheReports, setMediaCachePolicy } from '../mediaCache';
 import { readExtDiag } from '../extDiag';
+import { readPlaybackLog } from '../playbackLog';
 
 /** Filesystem-wide space on the volume backing DATA_DIR (the Pi's SD card/disk), not just her files. */
 function diskUsage(dir: string): { total: number; free: number; used: number } {
@@ -215,6 +216,12 @@ adminRouter.put('/settings', async (req, res) => {
 adminRouter.get('/logs', (req, res) => {
   const lines = Math.min(5000, Math.max(10, Number(req.query.lines || 500)));
   res.type('text/plain').send(tailLog(lines));
+});
+
+/** Video playback sessions: stalls, network vs disk, app vs browser (playbackLog.ts). */
+adminRouter.get('/playback-log', (req, res) => {
+  const limit = Math.min(500, Math.max(1, Number(req.query.limit || 50)));
+  res.json({ entries: readPlaybackLog(limit) });
 });
 
 /** WhatsApp extension self-reports (extDiag.ts), newest first. */

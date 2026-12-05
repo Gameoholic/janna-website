@@ -21,8 +21,6 @@ import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
-import android.webkit.ServiceWorkerClient
-import android.webkit.ServiceWorkerController
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -33,7 +31,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import online.jannawebsite.app.alarm.Alarms
-import online.jannawebsite.app.media.MediaInterceptor
+import online.jannawebsite.app.media.LocalMediaServer
 import online.jannawebsite.app.media.VideoStore
 import org.json.JSONArray
 import org.json.JSONObject
@@ -43,7 +41,7 @@ import kotlin.concurrent.thread
 /**
  * The whole app is the live website in a WebView — so website changes reach
  * her with no new APK. The native parts only add what a browser can't do:
- * videos stored as real files (MediaInterceptor), alarms that ring with the
+ * videos stored as real files (played via LocalMediaServer), alarms that ring with the
  * app closed (Alarms), and the device cookie kept by the app itself (P7).
  */
 class MainActivity : Activity() {
@@ -105,11 +103,6 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Bridge(), "JannaAndroid")
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
-        // The site's service worker asks for videos too; same answer from the phone.
-        ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
-            override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? =
-                MediaInterceptor.intercept(applicationContext, request)
-        })
         web.setDownloadListener { url, ua, disposition, mime, _ -> download(url, ua, disposition, mime) }
 
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -135,7 +128,10 @@ class MainActivity : Activity() {
         return if (isOurs(data)) data.toString() else null
     }
 
-    private fun isOurs(uri: Uri) = uri.scheme == "https" && uri.host == Uri.parse(Net.origin).host
+    private fun isOurs(uri: Uri): Boolean {
+        val o = Uri.parse(Net.origin)
+        return uri.scheme == o.scheme && uri.host == o.host && uri.port == o.port
+    }
 
     /** Launched by a ringing alarm: show over the lock screen and turn the screen on. */
     private fun handleAlarmIntent(intent: Intent?) {
@@ -268,6 +264,12 @@ class MainActivity : Activity() {
             main.post { web.keepScreenOn = on }
         }
 
+        /** The video is saved in full on the phone (for the dev playback log). */
+        @JavascriptInterface fun isSaved(id: String): Boolean = VideoStore.completeFile(applicationContext, id) != null
+
+        /** Where the player should load a saved video from (the phone's own server), or "" if it isn't saved. */
+        @JavascriptInterface fun localUrl(id: String): String = LocalMediaServer.urlFor(applicationContext, id) ?: ""
+
         /** This APK's versionCode — the page compares it with /app.version. */
         @JavascriptInterface fun appVersion(): Int = BuildConfig.VERSION_CODE
 
@@ -289,9 +291,6 @@ class MainActivity : Activity() {
     /* ------------------------------ WebView plumbing ------------------------------ */
 
     private inner class Client : WebViewClient() {
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-            MediaInterceptor.intercept(applicationContext, request)
-
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
             if (isOurs(uri)) return false

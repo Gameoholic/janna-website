@@ -22,6 +22,8 @@ interface JannaAndroid {
   keepScreenOn(on: boolean): void;
   appVersion(): number;
   installUpdate(): void;
+  isSaved(id: string): boolean;
+  localUrl?(id: string): string;
 }
 
 const bridge: JannaAndroid | null =
@@ -54,6 +56,22 @@ export const nativeApp = {
     }
     window.location.href = '/app.apk';
     return false;
+  },
+  /** The app has this video saved in full (so it plays from the phone). */
+  isSaved(id: string): boolean {
+    try {
+      return bridge?.isSaved(id) === true;
+    } catch {
+      return false;
+    }
+  },
+  /** The phone's own URL for a fully saved video, or '' (not saved, or an app too old to have one). */
+  localUrl(id: string): string {
+    try {
+      return (bridge && typeof bridge.localUrl === 'function' && bridge.localUrl(id)) || '';
+    } catch {
+      return '';
+    }
   },
   /** This app's versionCode; 0 when unknown (outside the app, or an app too old to say). */
   appVersion(): number {
