@@ -81,7 +81,7 @@ behaviour by building, `npm start`, and driving the HTTP API end-to-end
   Stores played videos as files and serves `/api/media/<id>` itself; rings
   reminders with real phone alarms from `/api/app/schedule` (no Web Push in a
   WebView). Page side: `web/src/shared/nativeApp.ts` (no-op in a browser).
-  Build: `cd android; .gradlew.bat :app:dist` (JDK 17) → `android/dist/MoyDisk.apk`.
+  Build: `cd android; .\gradlew.bat :app:dist` (JDK 17) → `android/dist/MoyDisk.apk`.
 - **SQLite metadata, binaries on disk** under `data/` (`DATA_DIR`). Never store
   media as DB blobs.
 
