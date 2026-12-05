@@ -79,6 +79,11 @@ const lastSeenUpdated = new Map<string, number>();
 
 /** Requires a provisioned device. All of her data sits behind this. */
 export function deviceAuth(req: Request, res: Response, next: NextFunction): void {
+  // Already authenticated by the extension bridge (extAuth.ts).
+  if (req.device) {
+    next();
+    return;
+  }
   const raw = req.cookies?.[COOKIE_DEVICE];
   if (raw) {
     const device = findDeviceByToken(raw);

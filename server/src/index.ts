@@ -19,6 +19,7 @@ import { remindersRouter } from './routes/reminders';
 import { setupRouter } from './routes/setup';
 import { adminRouter } from './routes/admin';
 import { extRouter } from './routes/ext';
+import { extBridge } from './extAuth';
 import { mediaCacheRouter } from './mediaCache';
 import { appRouter, assetLinksRouter } from './routes/app';
 import { ensureWhisperService } from './whisper';
@@ -75,7 +76,7 @@ api.use(voiceRouter);
 api.use(remindersRouter);
 api.use(mediaCacheRouter);
 api.use(appRouter);
-app.use('/api', deviceAuth, api);
+app.use('/api', extBridge, deviceAuth, api); // extBridge: WhatsApp extension (CORS + token)
 
 // ---- Static frontends (the four apps + root chooser + dev panel) ----
 app.use(
