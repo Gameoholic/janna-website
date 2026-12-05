@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import fs from 'fs';
+import path from 'path';
 import { APK_FILE } from '../config';
 import { db } from '../db';
 import { alarmPayload, getLeadTimes, ReminderRow } from '../scheduler';
@@ -81,6 +82,25 @@ assetLinksRouter.get('/.well-known/assetlinks.json', (_req, res) => {
  * tap on a link. Public on purpose: the APK holds no secrets, and it does
  * nothing until a setup link connects the device.
  */
+/**
+ * GET /app.version — {versionCode, versionName} of the APK served at /app.apk
+ * (written next to it by the gradle `dist` task). The app compares it with
+ * its own and shows «Обновить приложение» only when this one is newer.
+ */
+assetLinksRouter.get('/app.version', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(path.dirname(APK_FILE), 'version.json'), 'utf8')) as {
+      versionCode?: unknown;
+      versionName?: unknown;
+    };
+    if (typeof raw.versionCode !== 'number' || !fs.existsSync(APK_FILE)) throw new Error('no apk');
+    res.json({ versionCode: raw.versionCode, versionName: String(raw.versionName ?? '') });
+  } catch {
+    res.status(404).json({ versionCode: null });
+  }
+});
+
 assetLinksRouter.get('/app.apk', (_req, res) => {
   if (!fs.existsSync(APK_FILE)) {
     res.status(404).type('text/plain; charset=utf-8').send('Приложение пока недоступно.');

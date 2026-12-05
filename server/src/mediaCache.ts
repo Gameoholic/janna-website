@@ -73,6 +73,8 @@ interface StoredReport {
   usage: number | null;
   quota: number | null;
   persisted: boolean | null;
+  /** The Android app's versionCode (absent for the website). */
+  appVersion?: number | null;
   files: ReportFile[];
 }
 
@@ -86,6 +88,7 @@ export function mediaCacheReports(): {
   usage: number | null;
   quota: number | null;
   persisted: boolean | null;
+  appVersion?: number | null;
   files: (ReportFile & { name: string | null; deleted: boolean })[];
 }[] {
   const rows = db
@@ -131,6 +134,7 @@ mediaCacheRouter.post('/media-cache/report', (req, res) => {
     usage: numOrNull(body?.usage),
     quota: numOrNull(body?.quota),
     persisted: typeof body?.persisted === 'boolean' ? body.persisted : null,
+    appVersion: numOrNull(body?.appVersion),
     files: files
       .filter((f): f is Record<string, unknown> => !!f && typeof f === 'object' && typeof (f as { id?: unknown }).id === 'string')
       .map((f) => ({

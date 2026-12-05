@@ -20,6 +20,8 @@ interface JannaAndroid {
   alarmsShown(idsJson: string): void;
   alarmHandled(id: string, action: string, failed: boolean): void;
   keepScreenOn(on: boolean): void;
+  appVersion(): number;
+  installUpdate(): void;
 }
 
 const bridge: JannaAndroid | null =
@@ -44,6 +46,23 @@ export const nativeApp = {
   alarmHandled: (id: string, action: 'dismiss' | 'snooze' | 'stopped', failed = false) =>
     call((b) => b.alarmHandled(id, action, failed)),
   keepScreenOn: (on: boolean) => call((b) => b.keepScreenOn(on)),
+  /** Downloads /app.apk and opens the installer; the first app version can't, so it gets the plain link. */
+  installUpdate(): boolean {
+    if (bridge && typeof bridge.installUpdate === 'function') {
+      call((b) => b.installUpdate());
+      return true; // progress comes back via window.__jannaUpdateState
+    }
+    window.location.href = '/app.apk';
+    return false;
+  },
+  /** This app's versionCode; 0 when unknown (outside the app, or an app too old to say). */
+  appVersion(): number {
+    try {
+      return bridge?.appVersion() ?? 0;
+    } catch {
+      return 0;
+    }
+  },
   ringingAlarms(): ActiveAlarm[] {
     if (!bridge) return [];
     try {

@@ -39,6 +39,7 @@ interface MediaCacheState {
     usage: number | null;
     quota: number | null;
     persisted: boolean | null;
+    appVersion?: number | null;
     files: {
       id: string;
       name: string | null;
@@ -217,6 +218,7 @@ export function DevApp() {
   const [deleted, setDeleted] = useState<DeletedItems | null>(null);
   const [retention, setRetention] = useState('7');
   const [mediaCache, setMediaCache] = useState<MediaCacheState | null>(null);
+  const [apkVersion, setApkVersion] = useState<number | null>(null);
   const [mcForm, setMcForm] = useState({ enabled: true, keepDays: '7', maxFileMB: '300', maxTotalMB: '2000' });
   const [deployStatus, setDeployStatus] = useState<DeployStatus | null>(null);
   const [deployJob, setDeployJob] = useState<DeployJob | null>(null);
@@ -254,6 +256,10 @@ export function DevApp() {
       setDeleted(await api.get<DeletedItems>('/api/admin/deleted'));
       const mc = await api.get<MediaCacheState>('/api/admin/media-cache');
       setMediaCache(mc);
+      fetch('/app.version', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((v: { versionCode?: number | null } | null) => setApkVersion(typeof v?.versionCode === 'number' ? v.versionCode : null))
+        .catch(() => setApkVersion(null));
       setMcForm({
         enabled: mc.policy.enabled,
         keepDays: String(mc.policy.keepDays),
@@ -599,6 +605,10 @@ export function DevApp() {
 
       <div className="card" style={{ marginBottom: 18 }}>
         <h2>Devices</h2>
+        <p className="muted small">
+          Android app on the server: {apkVersion ? <>version {apkVersion} — <a href="/app.apk">/app.apk</a></> : 'none'}. A phone
+          running an older version shows her «Обновить приложение» (installed versions are listed under Offline videos).
+        </p>
         {overview?.devices.length === 0 ? <p>No devices yet.</p> : null}
         {overview?.devices.map((d) => (
           <div key={d.id} className="row" style={{ borderBottom: '1px solid var(--line)', padding: '8px 0' }}>
@@ -746,6 +756,9 @@ export function DevApp() {
               <b>{d.deviceName}</b> — reported {new Date(d.reportedAt).toLocaleString()}
               {d.usage !== null && d.quota ? ` · browser storage ${fmtBytes(d.usage)} of ${fmtBytes(d.quota)}` : ''}
               {d.persisted !== null ? ` · persistent: ${d.persisted ? 'yes' : 'no'}` : ''}
+              {d.appVersion
+                ? ` · Android app v${d.appVersion}${apkVersion && apkVersion > d.appVersion ? ' (update offered)' : ' (latest)'}`
+                : ''}
             </div>
             {d.files.length === 0 ? <div className="muted small">Nothing kept.</div> : null}
             {d.files.map((f) => (

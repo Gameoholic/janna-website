@@ -165,6 +165,7 @@ class MainActivity : Activity() {
         resumed = true
         web.onResume()
         backgroundSync()
+        Updater.continueInstall(this) // back from allowing installs
     }
 
     override fun onPause() {
@@ -265,6 +266,19 @@ class MainActivity : Activity() {
 
         @JavascriptInterface fun keepScreenOn(on: Boolean) {
             main.post { web.keepScreenOn = on }
+        }
+
+        /** This APK's versionCode — the page compares it with /app.version. */
+        @JavascriptInterface fun appVersion(): Int = BuildConfig.VERSION_CODE
+
+        /** «Обновить приложение» tapped: download /app.apk and open the installer. */
+        @JavascriptInterface fun installUpdate() {
+            main.post {
+                js("window.__jannaUpdateState&&window.__jannaUpdateState('downloading')")
+                Updater.start(this@MainActivity) { state ->
+                    js("window.__jannaUpdateState&&window.__jannaUpdateState(" + JSONObject.quote(state) + ")")
+                }
+            }
         }
 
         @JavascriptInterface fun retry() {

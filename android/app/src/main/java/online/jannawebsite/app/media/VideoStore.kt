@@ -221,6 +221,7 @@ object VideoStore {
                 .put("usage", usage)
                 .put("quota", usage + ctx.filesDir.usableSpace)
                 .put("persisted", true)
+                .put("appVersion", online.jannawebsite.app.BuildConfig.VERSION_CODE)
                 .put("files", files)
             Net.post(ctx, "/api/media-cache/report", body)
         } catch (_: Exception) { /* offline: the next one carries it */ }

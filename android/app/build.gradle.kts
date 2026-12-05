@@ -74,4 +74,11 @@ tasks.register<Copy>("dist") {
     from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
     into(rootProject.layout.projectDirectory.dir("release"))
     rename { "MoyDisk.apk" }
+    // …and its version, served at /app.version so the installed app knows when
+    // to offer «Обновить приложение».
+    val versionFile = rootProject.layout.projectDirectory.file("release/version.json").asFile
+    val code = buildMinutes
+    doLast {
+        versionFile.writeText("{\"versionCode\": $code, \"versionName\": \"1.$code\"}\n")
+    }
 }

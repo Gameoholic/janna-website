@@ -45,13 +45,43 @@
     /* Without these the label is a flex item that refuses to shrink, so a long
        name ("Редактор танцев") runs past the tile and is clipped mid-word. */
     a.tile span { min-width: 0; overflow-wrap: anywhere; }
+    /* «Обновить приложение» — only inside the Android app, only when a newer
+       APK is on the server (same rule as shared/AppUpdate.tsx). */
+    #upd { display: none; margin: 0 0 clamp(14px, 4vw, 24px); padding: 16px; border-radius: 18px; background: #F3E3D3; }
+    #upd b { display: block; font-size: clamp(17px, 5vw, 20px); margin-bottom: 12px; }
+    #upd button { font: inherit; font-size: clamp(18px, 5.5vw, 21px); font-weight: 600; width: 100%; min-height: 60px;
+      border: 0; border-radius: 14px; background: #B85C1E; color: #fff; }
+    #upd button:disabled { opacity: 0.7; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <h1>Мой Диск</h1>
+    <div id="upd"><b>Есть новая версия приложения.</b><button type="button">Обновить приложение</button></div>
     <a class="tile" href="/files/"><img src="/icons/files-192.png" alt=""><span>Файлы</span></a>
     <a class="tile" href="/voice/"><img src="/icons/voice-192.png" alt=""><span>Голос</span></a>
   </div>
+  <script>
+    (function () {
+      var app = window.JannaAndroid;
+      if (!app) return;
+      var box = document.getElementById('upd');
+      var btn = box.querySelector('button');
+      var mine = 0;
+      try { mine = app.appVersion(); } catch (e) { mine = 0; }
+      window.__jannaUpdateState = function (s) {
+        btn.disabled = s === 'downloading';
+        btn.textContent = s === 'downloading' ? 'Загружаем обновление…' : s === 'failed' ? 'Не получилось. Попробовать ещё раз' : 'Обновить приложение';
+      };
+      btn.onclick = function () {
+        if (typeof app.installUpdate === 'function') { window.__jannaUpdateState('downloading'); app.installUpdate(); }
+        else location.href = '/app.apk';
+      };
+      fetch('/app.version', { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (v) { if (v && typeof v.versionCode === 'number' && v.versionCode > mine) box.style.display = 'block'; })
+        .catch(function () {});
+    })();
+  </script>
 </body>
 </html>
