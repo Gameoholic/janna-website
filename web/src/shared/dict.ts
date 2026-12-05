@@ -8,11 +8,6 @@
  * Russian (P5).
  */
 export const EN: Record<string, string> = {
-  // ---- shared: AppUpdate (Android app only) ----
-  'Есть новая версия приложения.': 'A new version of the app is available.',
-  'Обновить приложение': 'Update the app',
-  'Загружаем обновление…': 'Downloading the update…',
-  'Не получилось загрузить. Попробуйте ещё раз.': 'Could not download. Try again.',
   // ---- shared: ui / AppShell / alarm / VideoPlayer ----
   'На весь экран': 'Fullscreen',
   'Скорость просмотра': 'Playback speed',

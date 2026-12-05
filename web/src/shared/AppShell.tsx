@@ -6,7 +6,6 @@ import { registerServiceWorker, ensurePushSubscription } from './push';
 import { startMediaCache } from './mediaCache';
 import { CenterMessage, Spinner, ToastHost } from './ui';
 import { t } from './i18n';
-import { AppUpdate } from './AppUpdate';
 
 type Gate = 'loading' | 'ok' | 'unprovisioned' | 'offline';
 
@@ -74,7 +73,6 @@ export function AppShell(props: { app: 'video' | 'files' | 'reminders' | 'voice'
 
   return (
     <>
-      <AppUpdate />
       {props.children}
       <AlarmTakeover />
       <ToastHost />

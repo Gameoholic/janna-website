@@ -45,42 +45,51 @@
     /* Without these the label is a flex item that refuses to shrink, so a long
        name ("Редактор танцев") runs past the tile and is clipped mid-word. */
     a.tile span { min-width: 0; overflow-wrap: anywhere; }
-    /* «Обновить приложение» — only inside the Android app, only when a newer
-       APK is on the server (same rule as shared/AppUpdate.tsx). */
-    #upd { display: none; margin: 0 0 clamp(14px, 4vw, 24px); padding: 16px; border-radius: 18px; background: #F3E3D3; }
-    #upd b { display: block; font-size: clamp(17px, 5vw, 20px); margin-bottom: 12px; }
-    #upd button { font: inherit; font-size: clamp(18px, 5.5vw, 21px); font-weight: 600; width: 100%; min-height: 60px;
-      border: 0; border-radius: 14px; background: #B85C1E; color: #fff; }
-    #upd button:disabled { opacity: 0.7; }
+    /* «Обновить приложение» — Android app only. Always there, but at the very
+       bottom, well away from the tiles, so it can't be hit by accident. A tap
+       first asks the server: newer APK → install it; same → says so. */
+    #upd { display: none; margin-top: clamp(40px, 12vw, 64px); text-align: center; }
+    #upd button { font: inherit; font-size: clamp(16px, 5vw, 18px); width: 100%; min-height: 56px; padding: 10px 16px;
+      border: 2px solid #C9C1AE; border-radius: 14px; background: transparent; color: #1D2430; }
+    #upd button:disabled { opacity: 0.6; }
+    #upd p { margin: 10px 0 0; font-size: clamp(16px, 5vw, 18px); min-height: 1.4em; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <h1>Мой Диск</h1>
-    <div id="upd"><b>Есть новая версия приложения.</b><button type="button">Обновить приложение</button></div>
     <a class="tile" href="/files/"><img src="/icons/files-192.png" alt=""><span>Файлы</span></a>
     <a class="tile" href="/voice/"><img src="/icons/voice-192.png" alt=""><span>Голос</span></a>
+    <div id="upd"><button type="button">Обновить приложение</button><p></p></div>
   </div>
   <script>
     (function () {
       var app = window.JannaAndroid;
-      if (!app) return;
+      if (!app) return; // only inside the Android app
       var box = document.getElementById('upd');
       var btn = box.querySelector('button');
+      var note = box.querySelector('p');
+      box.style.display = 'block';
       var mine = 0;
-      try { mine = app.appVersion(); } catch (e) { mine = 0; }
+      try { mine = app.appVersion(); } catch (e) { mine = 0; } // the first app version can't say
+      var busy = function (on, text) { btn.disabled = on; note.textContent = text || ''; };
       window.__jannaUpdateState = function (s) {
-        btn.disabled = s === 'downloading';
-        btn.textContent = s === 'downloading' ? 'Загружаем обновление…' : s === 'failed' ? 'Не получилось. Попробовать ещё раз' : 'Обновить приложение';
+        if (s === 'downloading') busy(true, 'Загружаем обновление…');
+        else if (s === 'failed') busy(false, 'Не получилось загрузить. Попробуйте ещё раз.');
+        else busy(false, '');
       };
       btn.onclick = function () {
-        if (typeof app.installUpdate === 'function') { window.__jannaUpdateState('downloading'); app.installUpdate(); }
-        else location.href = '/app.apk';
+        busy(true, 'Проверяем…');
+        fetch('/app.version', { cache: 'no-store' })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (v) {
+            if (!v || typeof v.versionCode !== 'number') { busy(false, 'Не получилось проверить. Попробуйте позже.'); return; }
+            if (v.versionCode <= mine) { busy(false, 'Приложение обновлено.'); return; }
+            if (typeof app.installUpdate === 'function') app.installUpdate(); // reports back via __jannaUpdateState
+            else { busy(false, ''); location.href = '/app.apk'; }
+          })
+          .catch(function () { busy(false, 'Нет связи. Попробуйте позже.'); });
       };
-      fetch('/app.version', { cache: 'no-store' })
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (v) { if (v && typeof v.versionCode === 'number' && v.versionCode > mine) box.style.display = 'block'; })
-        .catch(function () {});
     })();
   </script>
 </body>

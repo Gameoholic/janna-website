@@ -74,10 +74,11 @@ the build time, so every new APK installs over the old one. Her data, cookie
 and stored videos are kept.
 
 `dist` also writes `release/version.json` (commit it with the APK), served at
-`/app.version`. When it's newer than the installed app, she sees one big
-«Обновить приложение» button at the top of every app and of «Мой Диск»;
-otherwise nothing. Tapping it downloads `/app.apk` inside the app and opens
-Android's installer → «Обновить». The first time, Android makes her allow
+`/app.version`. Inside the app, «Мой Диск» (the home page) always has an
+«Обновить приложение» button at the very bottom, away from the tiles. A tap
+first checks `/app.version` against the installed versionCode: same →
+«Приложение обновлено.» in place, nothing downloaded; newer → it downloads
+`/app.apk` inside the app and opens Android's installer → «Обновить». The first time, Android makes her allow
 the app to install apps («Разрешить из этого источника»); the app opens
 that switch and continues once she's back. The very first app version has
 no installer code, so for it the button just opens `/app.apk` (download,
