@@ -129,8 +129,30 @@ object VideoStore {
         enqueue(ctx, id)
     }
 
+    /** She paused, left the video, or left the app. */
     fun noteClosed(id: String) {
         if (currentId == id) currentId = null
+    }
+
+    /**
+     * She is watching something that streams from the server right now (not a
+     * stored copy). Downloads step aside meanwhile, so the player gets the
+     * whole connection — see VideoDownloadWorker.
+     */
+    fun playerStreaming(ctx: Context): Boolean {
+        val id = currentId ?: return false
+        return completeFile(ctx, id) == null
+    }
+
+    /** Queue another run after the current one for this id finishes. */
+    fun requeue(ctx: Context, id: String) {
+        val req = OneTimeWorkRequestBuilder<VideoDownloadWorker>()
+            .setInputData(workDataOf(VideoDownloadWorker.KEY_ID to id))
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 20, TimeUnit.SECONDS)
+            .addTag("video-download")
+            .build()
+        WorkManager.getInstance(ctx).enqueueUniqueWork("dl-$id", ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
 
     fun enqueue(ctx: Context, id: String) {

@@ -401,6 +401,16 @@ export function notePlayed(src: string, fraction: () => number): void {
   })();
 }
 
+/**
+ * She paused. Android app only: the app's background download steps aside
+ * while she watches from the network, and may carry on now. (The web filler
+ * here keeps going either way.)
+ */
+export function notePaused(src: string): void {
+  const id = mediaIdFromSrc(src);
+  if (id && inNativeApp) nativeApp.noteClosed(id);
+}
+
 /** The player for `src` went away; the filler keeps finishing it regardless. */
 export function noteClosed(src: string): void {
   const id = mediaIdFromSrc(src);

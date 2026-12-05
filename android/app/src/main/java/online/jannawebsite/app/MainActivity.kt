@@ -176,6 +176,8 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        // Not watching anything any more: let the stored-video downloads run.
+        VideoStore.currentId = null
         // Left the app with an alarm unanswered: let the notification ring for it again.
         if (Alarms.ringing(this).length() > 0) Alarms.reannounce(this)
         else clearAlarmWindow()

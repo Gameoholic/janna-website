@@ -10,7 +10,7 @@ import { IconCheck, IconCompress, IconExpand, IconNote, IconPause, IconPlay } fr
 import { MenuItem, useMenu } from './ContextMenu';
 import { fmtDuration } from './russian';
 import { t } from './i18n';
-import { noteClosed, notePlayed } from './mediaCache';
+import { noteClosed, notePaused, notePlayed } from './mediaCache';
 import { nativeApp } from './nativeApp';
 
 /** Cross-browser fullscreen bits — Chrome109/Win7 and Android Chrome both
@@ -289,6 +289,7 @@ export function VideoPlayer(props: {
       if (recoveringRef.current) return;
       wantPlayRef.current = false;
       setPlaying(false);
+      notePaused(props.src);
     },
     onEnded: () => {
       wantPlayRef.current = false;

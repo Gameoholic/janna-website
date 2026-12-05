@@ -14,6 +14,13 @@ import java.net.URLEncoder
  * confirmed with a matching Content-Range). A dropped connection is a retry
  * with backoff, not a failure; WorkManager waits for a network and keeps
  * going after the app is closed or the phone restarts.
+ *
+ * The player comes first: while she is watching something that isn't fully
+ * on the phone yet, this steps aside (connection closed, progress kept) and
+ * carries on once she pauses or leaves the video. Downloading the whole file
+ * at full speed while the player streamed it split the server's upload
+ * between the two and starved the player — the video kept stopping with
+ * «Плохая связь» even on good Wi-Fi.
  */
 class VideoDownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
 
@@ -22,6 +29,29 @@ class VideoDownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, 
         private const val MB = 1024L * 1024L
         private const val RECHECK_MS = 6 * 3600_000L
         private val contentRange = Regex("^bytes (\\d+)-(\\d+)/(\\d+)$")
+        /** A worker may run ~10 minutes; hand over to a fresh one before that. */
+        private const val RUN_MS = 8 * 60_000L
+    }
+
+    /** Thrown mid-download when she starts watching: stop, keep what we have. */
+    private class Yield : IOException("player first")
+
+    private var lastYieldCheck = 0L
+
+    private fun mustYield(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastYieldCheck < 1000) return false
+        lastYieldCheck = now
+        return VideoStore.playerStreaming(applicationContext)
+    }
+
+    /** Waits while she watches from the network. False = still watching when this worker's time is up. */
+    private fun waitForTurn(deadline: Long): Boolean {
+        while (VideoStore.playerStreaming(applicationContext)) {
+            if (isStopped || System.currentTimeMillis() > deadline) return false
+            try { Thread.sleep(2000) } catch (_: InterruptedException) { return false }
+        }
+        return true
     }
 
     override fun doWork(): Result {
@@ -43,7 +73,22 @@ class VideoDownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, 
                 VideoStore.writeMeta(ctx, meta)
                 return Result.success()
             }
-            download(ctx, id, path, meta, policy.maxFileMB * MB)
+            val deadline = System.currentTimeMillis() + RUN_MS
+            while (true) {
+                if (!waitForTurn(deadline)) {
+                    if (isStopped) return Result.retry()
+                    VideoStore.requeue(ctx, id) // runs again right after this one ends
+                    return Result.success()
+                }
+                val fresh = VideoStore.readMeta(ctx, id) ?: return Result.success()
+                try {
+                    return download(ctx, id, path, fresh, policy.maxFileMB * MB)
+                } catch (_: Yield) {
+                    // she started watching: loop back and wait for her to finish
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            Result.success()
         } catch (e: Net.HttpError) {
             if (e.code == 401) Result.failure() else Result.retry()
         } catch (_: IOException) {
@@ -124,6 +169,7 @@ class VideoDownloadWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, 
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         if (isStopped) return Result.retry()
+                        if (mustYield()) { out.flush(); throw Yield() }
                         val n = input.read(buf)
                         if (n < 0) break
                         out.write(buf, 0, n)
