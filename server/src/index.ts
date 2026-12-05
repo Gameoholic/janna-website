@@ -18,6 +18,7 @@ import { voiceRouter } from './routes/voice';
 import { remindersRouter } from './routes/reminders';
 import { setupRouter } from './routes/setup';
 import { adminRouter } from './routes/admin';
+import { extRouter } from './routes/ext';
 import { mediaCacheRouter } from './mediaCache';
 import { appRouter, assetLinksRouter } from './routes/app';
 import { ensureWhisperService } from './whisper';
@@ -45,6 +46,7 @@ app.use(express.json({ limit: '2mb' }));
 app.use(sharePublicRouter);
 app.use(setupRouter);
 app.use(assetLinksRouter);
+app.use(extRouter); // Chrome extension: shell download + remote logic
 
 // ---- Developer-only API (admin cookie) ----
 app.use('/api/admin', adminAuth, adminRouter);

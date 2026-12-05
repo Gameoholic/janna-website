@@ -1,0 +1,25 @@
+{
+  "manifest_version": 2,
+  "name": "Помощник для WhatsApp",
+  "description": "Кнопки для переноса файлов из WhatsApp в ваше приложение.",
+  "version": "1.0.0",
+  "minimum_chrome_version": "88",
+  "background": {
+    "scripts": ["config.js", "background.js"],
+    "persistent": true
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "js": ["loader.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "https://app.jannawebsite.online/*",
+    "https://web.whatsapp.com/*",
+    "tabs",
+    "storage",
+    "alarms"
+  ]
+}
