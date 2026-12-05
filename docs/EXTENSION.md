@@ -16,7 +16,7 @@ Daniel wants one touch, plus room for more QOL features later.
 - Daniel: "just build it however you think", then adjust once it's on her PC.
 
 ## The order
-- [ ] 1. Bare-bones dummy: the shell plus remote-loaded logic that puts a test button on
+- [x] 1. Bare-bones dummy: the shell plus remote-loaded logic that puts a test button on
   WhatsApp Web. Proves install, update and the developer-mode warning on her real PC.
 - [ ] 2. WhatsApp Web media → her app (folder choice decided in this step)
 - [ ] 3. YouTube → her app (server-side download by link)
