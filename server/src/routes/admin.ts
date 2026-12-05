@@ -17,6 +17,7 @@ import { FileRow, fileToJson, moveBinaryToTrash } from './files';
 import { expiredFileCount, purgeCutoff, retentionDays, setRetentionDays } from '../retention';
 import { importDocumentFile } from '../documentImport';
 import { mediaCachePolicy, mediaCacheReports, setMediaCachePolicy } from '../mediaCache';
+import { readExtDiag } from '../extDiag';
 
 /** Filesystem-wide space on the volume backing DATA_DIR (the Pi's SD card/disk), not just her files. */
 function diskUsage(dir: string): { total: number; free: number; used: number } {
@@ -214,6 +215,12 @@ adminRouter.put('/settings', async (req, res) => {
 adminRouter.get('/logs', (req, res) => {
   const lines = Math.min(5000, Math.max(10, Number(req.query.lines || 500)));
   res.type('text/plain').send(tailLog(lines));
+});
+
+/** WhatsApp extension self-reports (extDiag.ts), newest first. */
+adminRouter.get('/ext-diag', (req, res) => {
+  const limit = Math.min(300, Math.max(1, Number(req.query.limit || 30)));
+  res.type('text/plain; charset=utf-8').send(readExtDiag(limit));
 });
 
 /** Fire a real alarm in N seconds to test the whole chain end to end. */

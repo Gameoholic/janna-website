@@ -9,18 +9,54 @@
 // minimal copy of web/src/shared/Picker, last folder preselected) → upload
 // into Файлы → «Сохранено в …» right there on the button (P2).
 //
-// FRAGILITY: everything below that touches WhatsApp's DOM is reverse-
-// engineered from the live page and WILL break when WhatsApp changes its
-// markup. All WhatsApp selectors live in the WA block below so a fix is one
-// place. Our own UI is styled with element.style only (no <style> tags) so
+// FRAGILITY: everything touching WhatsApp's DOM is reverse-engineered and
+// WILL break when WhatsApp changes its markup. Detection uses structural
+// signals only (data-id rows, data-icon names, blob: media, <audio>/<video>),
+// never generated class names, and all of it lives in the WA block below.
+// Our own UI is styled with element.style only (no <style> tags) so
 // WhatsApp's page CSP can't block it.
+//
+// SELF-REPORTING: it can't be debugged on her PC, so it reports to her
+// server (POST /ext/diag → /dev "WhatsApp extension reports"): a boot line,
+// a summary of what it found ~20s after load, and every error with its
+// stack. Never message text. Dev-only: localStorage 'janna-ext-debug' = '1'
+// on web.whatsapp.com outlines detected messages and shows live counts.
 (function () {
-  var VERSION = 3;
+  var VERSION = 4;
   // Replaced by the server (routes/ext.ts):
   var DEVICE_OK = __JANNA_DEVICE__;        // her device cookie came with the fetch
   var TOKEN = '__JANNA_EXT_TOKEN__';       // per-device API token, rotates daily (extAuth.ts)
   var ORIGIN = '__JANNA_ORIGIN__';         // her server, e.g. https://app.jannawebsite.online
 
+  // ---- Self-reporting (first, so even a crash below gets reported) --------
+  var reportedErrors = 0;
+  var errorLog = [];
+  function report(type, data) {
+    try {
+      var body = { type: type, v: VERSION, page: location.pathname, data: data };
+      fetch(ORIGIN + '/ext/diag?t=' + encodeURIComponent(TOKEN), {
+        method: 'POST', body: JSON.stringify(body), credentials: 'omit', keepalive: true,
+      }).catch(function () { /* nothing more we can do */ });
+    } catch (e) { /* ignore */ }
+  }
+  function reportError(stage, e) {
+    var msg = (e && e.message) || String(e);
+    errorLog.push(stage + ': ' + msg);
+    if (errorLog.length > 20) errorLog.shift();
+    try { console.warn('[janna-ext] ' + stage, e); } catch (x) { /* ignore */ }
+    if (reportedErrors++ >= 15) return; // per inject: don't flood
+    report('error', { stage: stage, message: msg.slice(0, 500), stack: String((e && e.stack) || '').slice(0, 2000) });
+  }
+  // Wraps a function so an exception is reported instead of killing the script.
+  function guard(stage, fn) {
+    return function () {
+      try { return fn.apply(this, arguments); } catch (e) { reportError(stage, e); }
+    };
+  }
+
+  try { main(); } catch (e) { reportError('init', e); }
+
+  function main() {
   // ===================================================================
   // LOOK — every visual choice for the button is here. Swap freely.
   // Variant C from the mockup: a round icon beside the bubble, sized and
@@ -50,26 +86,26 @@
   };
 
   // ===================================================================
-  // WA — every WhatsApp selector. Fragile by nature; fix here first.
+  // WA — every WhatsApp-specific signal. Structural only; fix here first.
   // ===================================================================
   var WA = {
-    // One element per message. Its data-id looks like
-    // "false_<chat>@c.us_<msgid>" — stable for years, the sturdiest hook.
-    message: '[data-id]',
-    messageIdRe: /^(true|false)_/,
-    // Voice / audio messages: their play button icon.
-    voice: '[data-icon="audio-play"],[data-icon="ptt-play"],[data-icon^="ptt-"],[data-icon*="audio-play"],' +
-           'button[aria-label*="голосов" i],button[aria-label*="voice" i]',
-    voicePlay: '[data-icon="audio-play"],[data-icon="ptt-play"],[data-icon*="audio-play"],' +
-               'button[aria-label*="Воспроизв" i],button[aria-label*="Play" i]',
-    // Videos (and GIFs, which WhatsApp stores as mp4): the play/video icon on the thumbnail.
-    video: '[data-icon="media-play"],[data-icon="video-pip"],[data-icon*="msg-video"],[data-icon="media-gif"],[data-icon*="video-play"]',
-    // Not yet downloaded by WhatsApp: its own download arrow.
-    notDownloaded: '[data-icon="media-download"],[data-icon="audio-download"],[data-icon*="-download"]',
-    // Documents (PDF etc.) are not photos even if they carry a preview image.
-    document: '[data-icon^="doc-"],[data-icon*="document"]',
-    // The media viewer's close button.
-    viewerClose: '[data-icon="x-viewer"],[data-icon="x"],[aria-label="Закрыть"],[aria-label="Close"]',
+    // Message rows, tried in order until one finds something.
+    // 1) data-id holding a chat JID ("false_123@c.us_3EB0…", "…@g.us…", "…@lid…").
+    dataId: '[data-id]',
+    dataIdRe: /@(c\.us|g\.us|lid|s\.whatsapp\.net|newsletter|broadcast)|^(true|false)_/,
+    // 2) WhatsApp's long-standing message classes. 3) list rows in the open chat.
+    rowFallbacks: ['.message-in, .message-out', '#main [role="row"]', '[role="application"] [role="row"]'],
+    // data-icon names → kind. Matched against every data-icon in the row.
+    docIconRe: /^doc|document|pdf|^file/i,
+    voiceIconRe: /audio|ptt|voice|mic/i,
+    videoIconRe: /video|media-play|gif|play-video/i,
+    voiceLabelRe: /голосов|аудио|voice|audio/i,
+    videoLabelRe: /видео|video/i,
+    // Buttons that start a voice message / WhatsApp's own "not downloaded yet" arrow.
+    playIconRe: /play/i,
+    downloadIconRe: /download/i,
+    // The media viewer's close button (outside any message row).
+    viewerClose: '[data-icon="x-viewer"],[data-icon="x"],[data-icon*="close"],[aria-label="Закрыть"],[aria-label="Close"]',
     // "[14:11, 05.12.2026] Лена: " — present on many messages (captions, text).
     prePlain: '[data-pre-plain-text]',
   };
@@ -112,6 +148,8 @@
   };
   var LANG = 'ru';
   try { if (localStorage.getItem('janna-ext-lang') === 'en') LANG = 'en'; } catch (e) { /* ignore */ }
+  var DEBUG = false;
+  try { DEBUG = localStorage.getItem('janna-ext-debug') === '1'; } catch (e) { /* ignore */ }
   function t(ru, vars) {
     var s = (LANG === 'en' && DICT[ru]) || ru;
     if (vars) for (var k in vars) s = s.split('{' + k + '}').join(String(vars[k]));
@@ -132,6 +170,14 @@
     for (var i = 0; i < cleanups.length; i++) { try { cleanups[i](); } catch (e) { /* ignore */ } }
     cleanups = [];
   };
+
+  report('boot', {
+    deviceOk: !!DEVICE_OK, hasToken: !!TOKEN, debug: DEBUG,
+    chrome: (/Chrome\/([\d.]+)/.exec(navigator.userAgent) || [])[1] || '?',
+    lang: document.documentElement.getAttribute('lang') || '',
+    readyState: document.readyState,
+    viewport: window.innerWidth + 'x' + window.innerHeight,
+  });
 
   // ---- Tiny DOM helpers ---------------------------------------------------
   function h(tag, css, text) {
@@ -164,7 +210,6 @@
     }
     return s;
   }
-  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function waitFor(fn, timeoutMs) {
     var start = Date.now();
     return new Promise(function (resolve) {
@@ -182,6 +227,7 @@
     var target = el.closest('button,[role="button"]') || el;
     target.click();
   }
+  function rectOf(el) { return el.getBoundingClientRect(); }
 
   // ---- Remembered state (WhatsApp's localStorage, our own keys) ----------
   function loadJSON(key, dflt) {
@@ -190,8 +236,9 @@
   function saveJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* ignore */ } }
   var SAVED_KEY = 'janna-ext-saved';      // { msgId: { f: folderName, at: ts } }
   var LAST_KEY = 'janna-ext-last-folder'; // folder id she picked last
-  function getSaved(id) { return loadJSON(SAVED_KEY, {})[id] || null; }
+  function getSaved(id) { return id ? loadJSON(SAVED_KEY, {})[id] || null : null; }
   function setSaved(id, folderName) {
+    if (!id) return;
     var all = loadJSON(SAVED_KEY, {});
     all[id] = { f: folderName, at: Date.now() };
     var keys = Object.keys(all);
@@ -219,10 +266,13 @@
     var headers = { 'X-Janna-Ext': TOKEN };
     if (contentType) headers['Content-Type'] = contentType;
     return fetch(ORIGIN + '/api' + path, { method: method, headers: headers, body: body, credentials: 'omit' })
-      .catch(function () { throw new Error(ERR_NET); })
+      .catch(function (e) { reportError('api ' + method + ' ' + path.split('?')[0], e); throw new Error(ERR_NET); })
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (j) {
-          if (!r.ok) throw new Error((j && j.message) || ERR_SAVE);
+          if (!r.ok) {
+            reportError('api ' + method + ' ' + path.split('?')[0], new Error('HTTP ' + r.status + ' ' + ((j && j.message) || '')));
+            throw new Error((j && j.message) || ERR_SAVE);
+          }
           return j;
         });
       });
@@ -259,14 +309,10 @@
                 'сентября', 'октября', 'ноября', 'декабря'];
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function messageInfo(msgEl) {
-    // "[14:11, 05.12.2026] Лена: " (WhatsApp's own copy-text prefix; date order
-    // follows her locale — Russian Chrome gives DD.MM.YYYY).
     var pp = msgEl.querySelector(WA.prePlain);
     var raw = pp ? pp.getAttribute('data-pre-plain-text') || '' : '';
     var m = /\[(\d{1,2}):(\d{2}),\s*(\d{1,2})\.(\d{1,2})\.(\d{4})\]\s*([^:]*):?/.exec(raw);
-    if (m) {
-      return { date: new Date(+m[5], +m[4] - 1, +m[3], +m[1], +m[2]), who: (m[6] || '').trim() };
-    }
+    if (m) return { date: new Date(+m[5], +m[4] - 1, +m[3], +m[1], +m[2]), who: (m[6] || '').trim() };
     return { date: new Date(), who: '' };
   }
   var EXT = {
@@ -288,6 +334,109 @@
     return KIND_FILE[kind] + (who ? ' — ' + who : '') + ' — ' + when + ext;
   }
 
+  // ---- Finding message rows and media (structural signals only) -------------
+  var rowStrategy = '';
+  function outermost(list) {
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i], nested = false;
+      for (var p = el.parentElement; p; p = p.parentElement) {
+        if (p.__jannaRowMark) { nested = true; break; }
+      }
+      if (!nested) { el.__jannaRowMark = true; out.push(el); }
+    }
+    for (var j = 0; j < list.length; j++) list[j].__jannaRowMark = false;
+    return out;
+  }
+  function findRows() {
+    var all = document.querySelectorAll(WA.dataId), matched = [];
+    for (var i = 0; i < all.length; i++) {
+      if (WA.dataIdRe.test(all[i].getAttribute('data-id') || '') && !all[i].closest('[data-janna-ext]')) matched.push(all[i]);
+    }
+    if (matched.length) { rowStrategy = 'data-id'; return outermost(matched); }
+    for (var k = 0; k < WA.rowFallbacks.length; k++) {
+      var els = document.querySelectorAll(WA.rowFallbacks[k]);
+      if (els.length) { rowStrategy = WA.rowFallbacks[k]; return outermost(Array.prototype.slice.call(els)); }
+    }
+    rowStrategy = 'none';
+    return [];
+  }
+  var anonId = 0;
+  function rowId(row) {
+    var src = WA.dataIdRe.test(row.getAttribute('data-id') || '') ? row : row.querySelector('[data-id]') || row.closest('[data-id]');
+    var v = src ? src.getAttribute('data-id') : '';
+    if (v) return v;
+    if (!row.__jannaAnon) row.__jannaAnon = 'anon-' + (++anonId); // this session only; no saved state
+    return row.__jannaAnon;
+  }
+  function iconsIn(root) {
+    var out = [], els = root.querySelectorAll('[data-icon]');
+    for (var i = 0; i < els.length; i++) out.push(els[i]);
+    return out;
+  }
+  function firstIcon(root, re, notRe) {
+    var icons = iconsIn(root);
+    for (var i = 0; i < icons.length; i++) {
+      var n = icons[i].getAttribute('data-icon') || '';
+      if (re.test(n) && !(notRe && notRe.test(n))) return icons[i];
+    }
+    return null;
+  }
+  function labelled(root, re) {
+    var els = root.querySelectorAll('[aria-label]');
+    for (var i = 0; i < els.length; i++) if (re.test(els[i].getAttribute('aria-label') || '')) return els[i];
+    return null;
+  }
+  // Visible media in a row: <img> or a background-image with a blob:/data: source.
+  function bgUrl(el) {
+    var s = el.getAttribute('style') || '';
+    var m = /background-image:\s*url\(["']?((?:blob:|data:image)[^"')]+)/.exec(s);
+    return m ? m[1] : '';
+  }
+  function visuals(root) {
+    var out = [];
+    var imgs = root.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) {
+      var src = imgs[i].getAttribute('src') || '';
+      if (/^(blob:|data:image)/.test(src)) out.push({ el: imgs[i], src: src });
+    }
+    var styled = root.querySelectorAll('[style*="background-image"]');
+    for (var j = 0; j < styled.length; j++) {
+      var u = bgUrl(styled[j]);
+      if (u) out.push({ el: styled[j], src: u });
+    }
+    return out;
+  }
+  function bigVisual(root) {
+    var best = null, bestArea = 0, list = visuals(root);
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      if (v.el.closest('a[href^="http"]')) continue; // link previews
+      var r = rectOf(v.el);
+      if (r.width < 100 || r.height < 60) continue;   // emoji, avatars, quoted-reply thumbs
+      var area = r.width * r.height;
+      if (area > bestArea) { best = v; bestArea = area; }
+    }
+    return best;
+  }
+  // → { kind, anchor } or null. anchor = an element inside the media, for placing the button.
+  function detect(row) {
+    if (firstIcon(row, WA.docIconRe)) return null;
+    var vIcon = firstIcon(row, WA.voiceIconRe);
+    var audio = row.querySelector('audio');
+    if (vIcon || audio) return { kind: 'voice', anchor: vIcon || audio };
+    var vLabel = labelled(row, WA.voiceLabelRe);
+    if (vLabel && row.querySelector('[role="slider"],input[type="range"]')) return { kind: 'voice', anchor: vLabel };
+    var video = row.querySelector('video');
+    var vidIcon = firstIcon(row, WA.videoIconRe, WA.voiceIconRe);
+    var big = bigVisual(row);
+    if (video || (vidIcon && big) || (big && labelled(row, WA.videoLabelRe))) {
+      return { kind: 'video', anchor: (big && big.el) || video || vidIcon };
+    }
+    if (big) return { kind: 'photo', anchor: big.el };
+    return null;
+  }
+
   // ---- Getting the bytes out of WhatsApp -------------------------------------
   // WhatsApp decrypts media in the page and shows it from blob: URLs. Our
   // isolated world shares the page's origin, so it can fetch those blobs.
@@ -300,135 +449,135 @@
       return b;
     });
   }
-  function inMessage(el) { return !!el.closest(WA.message); }
-  function biggestImg(root, filter) {
-    var best = null, bestArea = 0;
-    var imgs = root.querySelectorAll('img');
-    for (var i = 0; i < imgs.length; i++) {
-      var img = imgs[i];
-      if (filter && !filter(img)) continue;
-      var r = img.getBoundingClientRect();
-      var area = r.width * r.height;
-      if (area > bestArea) { best = img; bestArea = area; }
-    }
-    return best;
-  }
-  function isMediaImg(img) {
-    var src = img.getAttribute('src') || '';
-    if (!/^(blob:|data:image)/.test(src)) return false;
-    if (img.closest('a[href^="http"]')) return false; // link previews
-    var r = img.getBoundingClientRect();
-    return r.width >= 100 && r.height >= 60;         // skips emoji, avatars, quoted-reply thumbs
-  }
-  // If WhatsApp hasn't downloaded it yet, press its own download arrow and wait.
-  function ensureDownloaded(msgEl) {
-    var dl = msgEl.querySelector(WA.notDownloaded);
+  function inRow(el) { return !!(el.closest('[data-id]') || el.closest('.message-in, .message-out')); }
+  function ensureDownloaded(row) {
+    var dl = firstIcon(row, WA.downloadIconRe);
     if (!dl) return Promise.resolve();
     clickEl(dl);
-    return waitFor(function () { return !msgEl.querySelector(WA.notDownloaded); }, 120000);
+    return waitFor(function () { return !firstIcon(row, WA.downloadIconRe); }, 120000);
   }
-  // Media viewer: opened by clicking the bubble; we take the full file and close it.
-  function snapshotOutside(sel) {
+  function snapshotOutside(kind) {
     var seen = {};
-    var els = document.querySelectorAll(sel);
-    for (var i = 0; i < els.length; i++) if (!inMessage(els[i])) seen[els[i].getAttribute('src')] = 1;
+    outsideMedia(kind).forEach(function (m) { seen[m.src] = 1; });
     return seen;
   }
-  function closeViewer() {
-    var btn = null;
-    var cands = document.querySelectorAll(WA.viewerClose);
-    for (var i = 0; i < cands.length; i++) if (!inMessage(cands[i])) { btn = cands[i]; break; }
-    if (btn) clickEl(btn);
-    else {
-      var ev = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true };
-      (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', ev));
+  function outsideMedia(kind) {
+    var out = [];
+    if (kind === 'video') {
+      var vids = document.querySelectorAll('video');
+      for (var i = 0; i < vids.length; i++) {
+        var s = vids[i].getAttribute('src') || vids[i].currentSrc || '';
+        if (/^blob:/.test(s) && !inRow(vids[i])) out.push({ el: vids[i], src: s });
+      }
+    } else {
+      visuals(document.body).forEach(function (v) {
+        if (/^blob:/.test(v.src) && !inRow(v.el)) out.push(v);
+      });
     }
+    return out;
   }
-  function viaViewer(msgEl, clickTarget, sel) {
-    var before = snapshotOutside(sel);
+  function closeViewer() {
+    var cands = document.querySelectorAll(WA.viewerClose);
+    for (var i = 0; i < cands.length; i++) {
+      if (!inRow(cands[i]) && !cands[i].closest('[data-janna-ext]')) { clickEl(cands[i]); return; }
+    }
+    var ev = { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true };
+    (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', ev));
+  }
+  function viaViewer(clickTarget, kind) {
+    var before = snapshotOutside(kind);
     clickEl(clickTarget);
     return waitFor(function () {
-      var els = document.querySelectorAll(sel);
-      for (var i = 0; i < els.length; i++) {
-        var src = els[i].getAttribute('src');
-        if (!inMessage(els[i]) && src && !before[src]) return els[i];
+      var list = outsideMedia(kind), best = null, bestArea = 0;
+      for (var i = 0; i < list.length; i++) {
+        if (before[list[i].src]) continue;
+        var r = rectOf(list[i].el), a = r.width * r.height;
+        if (a > bestArea) { best = list[i]; bestArea = a; }
       }
-      return null;
-    }, 30000).then(function (el) {
-      if (!el) { closeViewer(); throw new Error('no viewer media'); }
-      if (el.tagName === 'VIDEO') { try { el.pause(); } catch (e) { /* ignore */ } }
-      var src = el.getAttribute('src');
-      return fetchBlob(src).then(function (b) { closeViewer(); return b; },
-                                 function (e) { closeViewer(); throw e; });
+      return best;
+    }, 30000).then(function (m) {
+      if (!m) { closeViewer(); throw new Error('viewer: no new ' + kind + ' blob appeared'); }
+      if (m.el.tagName === 'VIDEO') { try { m.el.pause(); } catch (e) { /* ignore */ } }
+      return fetchBlob(m.src).then(function (b) { closeViewer(); return b; },
+                                   function (e) { closeViewer(); throw e; });
     });
   }
-  function grabPhoto(msgEl) {
-    return ensureDownloaded(msgEl).then(function () {
-      var img = biggestImg(msgEl, isMediaImg);
-      if (!img) throw new Error('no img');
-      var src = img.getAttribute('src');
+  function grabPhoto(row) {
+    return ensureDownloaded(row).then(function () {
+      var v = bigVisual(row);
+      if (!v) throw new Error('photo: no visual');
       // The bubble's blob can be a reduced preview, so the viewer (full size)
       // goes first; the bubble's own blob is the fallback.
-      return viaViewer(msgEl, img, 'img[src^="blob:"]').catch(function (e) {
-        if (/^blob:/.test(src)) return fetchBlob(src);
+      return viaViewer(v.el, 'photo').catch(function (e) {
+        if (/^blob:/.test(v.src)) return fetchBlob(v.src);
         throw e;
       });
     });
   }
-  function grabVideo(msgEl) {
-    return ensureDownloaded(msgEl).then(function () {
-      var inline = msgEl.querySelector('video[src^="blob:"]'); // GIFs play inline
-      if (inline) return fetchBlob(inline.getAttribute('src'));
-      var target = msgEl.querySelector(WA.video) || biggestImg(msgEl, isMediaImg);
-      if (!target) throw new Error('no video target');
-      return viaViewer(msgEl, target, 'video[src^="blob:"]');
+  function grabVideo(row) {
+    return ensureDownloaded(row).then(function () {
+      var inline = row.querySelector('video');
+      var isrc = inline ? (inline.getAttribute('src') || inline.currentSrc || '') : '';
+      if (/^blob:/.test(isrc)) return fetchBlob(isrc); // GIFs play inline
+      var big = bigVisual(row);
+      var target = (big && big.el) || firstIcon(row, WA.videoIconRe, WA.voiceIconRe);
+      if (!target) throw new Error('video: no click target');
+      return viaViewer(target, 'video');
     });
   }
-  function grabVoice(msgEl) {
-    return ensureDownloaded(msgEl).then(function () {
-      var a = msgEl.querySelector('audio[src^="blob:"]');
-      if (a) return fetchBlob(a.getAttribute('src'));
+  function grabVoice(row) {
+    return ensureDownloaded(row).then(function () {
+      var a = row.querySelector('audio');
+      var asrc = a ? (a.getAttribute('src') || a.currentSrc || '') : '';
+      if (/^blob:/.test(asrc)) return fetchBlob(asrc);
       // WhatsApp makes the <audio> only when it plays: start it, take the
       // file, stop it again at once.
       var known = {};
       var all = document.querySelectorAll('audio');
-      for (var i = 0; i < all.length; i++) known[all[i].getAttribute('src') || ''] = 1;
-      var play = msgEl.querySelector(WA.voicePlay);
-      if (!play) throw new Error('no play button');
+      for (var i = 0; i < all.length; i++) known[all[i].getAttribute('src') || all[i].currentSrc || ''] = 1;
+      var play = firstIcon(row, WA.playIconRe) || labelled(row, /воспроизв|play/i);
+      if (!play) throw new Error('voice: no play button');
       clickEl(play);
       return waitFor(function () {
         var list = document.querySelectorAll('audio');
         for (var j = 0; j < list.length; j++) {
-          var s = list[j].getAttribute('src') || '';
+          var s = list[j].getAttribute('src') || list[j].currentSrc || '';
           if (/^blob:/.test(s) && (!known[s] || !list[j].paused)) return list[j];
         }
         return null;
       }, 15000).then(function (audio) {
-        if (!audio) throw new Error('no audio');
+        if (!audio) throw new Error('voice: no <audio> appeared after play (' + document.querySelectorAll('audio').length + ' audio els)');
         try { audio.pause(); audio.currentTime = 0; } catch (e) { /* ignore */ }
-        return fetchBlob(audio.getAttribute('src'));
+        return fetchBlob(audio.getAttribute('src') || audio.currentSrc);
       });
     });
   }
   var GRAB = { photo: grabPhoto, video: grabVideo, voice: grabVoice };
 
-  // ---- Which messages are media ---------------------------------------------
-  function kindOf(msgEl) {
-    if (msgEl.querySelector(WA.document)) return null;
-    if (msgEl.querySelector(WA.voice)) return 'voice';
-    if (msgEl.querySelector(WA.video)) return 'video';
-    if (biggestImg(msgEl, isMediaImg)) return 'photo';
-    return null;
+  // ---- Placement: beside the bubble, inside the full-width row ----------------
+  var mainPane = null;
+  function chatPane() {
+    if (mainPane && mainPane.isConnected) return mainPane;
+    mainPane = document.getElementById('main') || document.querySelector('[role="application"]') || document.body;
+    return mainPane;
   }
-  // The bubble: the widest ancestor of the media that's still clearly
-  // narrower than the full-width message row.
-  function bubbleOf(msgEl) {
-    var media = msgEl.querySelector(WA.voice) || msgEl.querySelector(WA.video) || biggestImg(msgEl, isMediaImg);
-    if (!media) return null;
-    var rowW = msgEl.getBoundingClientRect().width;
-    var el = media;
-    while (el.parentElement && el.parentElement !== msgEl &&
-           el.parentElement.getBoundingClientRect().width < rowW - 40) {
+  // The host: the closest ancestor (or the row itself) that spans most of the chat pane,
+  // so our button has room beside the bubble and isn't clipped.
+  function hostOf(row) {
+    var paneW = rectOf(chatPane()).width || window.innerWidth;
+    var el = row.closest('[role="row"]') || row;
+    for (var n = 0; el && n < 8; n++) {
+      if (rectOf(el).width >= paneW * 0.6) return el;
+      if (!el.parentElement || el.parentElement === document.body) break;
+      el = el.parentElement;
+    }
+    return row;
+  }
+  // The bubble: the widest ancestor of the anchor that's still clearly narrower than the host.
+  function bubbleOf(anchor, host) {
+    var hostW = rectOf(host).width;
+    var el = anchor;
+    while (el.parentElement && el.parentElement !== host && rectOf(el.parentElement).width < hostW - 40) {
       el = el.parentElement;
     }
     return el;
@@ -443,6 +592,7 @@
         'padding:16px 22px;border-radius:16px;background:' + LOOK.text + ';color:#fff;' +
         'font:600 18px/1.35 ' + LOOK.font + ';box-shadow:0 4px 16px rgba(0,0,0,.3);text-align:center');
       toastEl.setAttribute('role', 'status');
+      toastEl.setAttribute('data-janna-ext', '1');
       document.body.appendChild(toastEl);
       cleanups.push(function () { if (toastEl) toastEl.remove(); toastEl = null; });
     }
@@ -453,9 +603,8 @@
   }
 
   // ---- The button beside each media bubble ----------------------------------
-  // state per message id: 'busy' while saving (duplicate taps ignored).
-  var busy = {};
-  var tracked = []; // { msgEl, id, kind, wrap }
+  var busy = {};    // msgId → true while saving (duplicate taps ignored)
+  var tracked = []; // { row, host, id, kind, anchor, wrap, btn, tag, state, folder }
 
   function makeButton(entry) {
     var wrap = h('div',
@@ -479,16 +628,15 @@
     });
     btn.addEventListener('mouseenter', function () { if (entry.state === 'go') btn.style.background = LOOK.bgHover; });
     btn.addEventListener('mouseleave', function () { if (entry.state === 'go') btn.style.background = LOOK.bg; });
-    btn.addEventListener('click', function (e) { e.preventDefault(); onTap(entry); });
-    tag.addEventListener('click', function (e) {
+    btn.addEventListener('click', guard('tap', function (e) { e.preventDefault(); onTap(entry); }));
+    tag.addEventListener('click', guard('tag', function (e) {
       e.preventDefault();
       if (entry.state === 'ok') window.open(ORIGIN + '/files/', '_blank'); // «Открыть» → Файлы
       else onTap(entry);
-    });
+    }));
     entry.wrap = wrap; entry.btn = btn; entry.tag = tag;
     var saved = getSaved(entry.id);
     paint(entry, saved ? 'ok' : 'go', saved ? saved.f : '');
-    return wrap;
   }
 
   function paint(entry, state, folderName) {
@@ -533,22 +681,28 @@
   }
 
   function place(entry) {
-    var msgEl = entry.msgEl;
-    var bubble = bubbleOf(msgEl);
-    if (!bubble) return;
-    var row = msgEl.getBoundingClientRect();
-    var b = bubble.getBoundingClientRect();
-    if (!row.width || !b.width) return;
-    if (getComputedStyle(msgEl).position === 'static') msgEl.style.position = 'relative';
+    var host = entry.host;
+    var bubble = bubbleOf(entry.anchor.isConnected ? entry.anchor : entry.row, host);
+    var hr = rectOf(host), b = rectOf(bubble);
+    if (!hr.width || !b.width) return;
+    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     var w = LOOK.size + 60;
-    var incoming = (b.left + b.width / 2) < (row.left + row.width / 2);
+    var incoming = entry.row.querySelector('.message-in') || entry.row.closest('.message-in') ? true
+                 : entry.row.querySelector('.message-out') || entry.row.closest('.message-out') ? false
+                 : (b.left + b.width / 2) < (hr.left + hr.width / 2);
     // Incoming bubbles sit left → our button goes to their right; outgoing the other way.
-    var centerX = incoming ? (b.right - row.left + LOOK.gap + LOOK.size / 2)
-                           : (b.left - row.left - LOOK.gap - LOOK.size / 2);
+    var centerX = incoming ? (b.right - hr.left + LOOK.gap + LOOK.size / 2)
+                           : (b.left - hr.left - LOOK.gap - LOOK.size / 2);
+    // Never outside the host (would be clipped): clamp.
+    centerX = Math.max(w / 2, Math.min(hr.width - w / 2, centerX));
     var left = Math.round(centerX - w / 2);
-    var top = Math.round(b.top - row.top + b.height / 2 - LOOK.size / 2);
+    var top = Math.round(b.top - hr.top + b.height / 2 - LOOK.size / 2);
     if (entry.wrap.style.left !== left + 'px') entry.wrap.style.left = left + 'px';
     if (entry.wrap.style.top !== top + 'px') entry.wrap.style.top = top + 'px';
+    if (DEBUG && bubble.style.outline !== '3px solid rgb(43, 95, 217)') {
+      bubble.style.outline = '3px solid rgb(43, 95, 217)';
+      entry.debugBubble = bubble;
+    }
   }
 
   var KIND_UI = { photo: 'Фото', video: 'Видео', voice: 'Голосовое сообщение' };
@@ -566,25 +720,28 @@
     if (busy[id]) return;
     busy[id] = true;
     paint(entry, 'busy');
-    var msgEl = entry.msgEl;
-    var stage = 'grab';
-    GRAB[entry.kind](msgEl)
+    var row = entry.row;
+    var stage = 'grab ' + entry.kind;
+    var blobInfo = null;
+    Promise.resolve()
+      .then(function () { return GRAB[entry.kind](row); })
       .then(function (blob) {
-        stage = 'upload';
-        return upload(blob, fileName(entry.kind, msgEl, blob), folderId);
+        stage = 'upload ' + entry.kind;
+        blobInfo = { type: blob.type, size: blob.size };
+        return upload(blob, fileName(entry.kind, row, blob), folderId);
       })
       .then(function () {
         setSaved(id, folderName);
         delete busy[id];
-        // The row may have been re-rendered meanwhile: paint whichever entry has this id now.
         forEntry(id, function (en) { paint(en, 'ok', folderName); });
         toast(t('Сохранено в «{name}»', { name: folderName }));
+        report('saved', { kind: entry.kind, blob: blobInfo });
       })
       .catch(function (e) {
         delete busy[id];
         forEntry(id, function (en) { paint(en, 'err'); });
-        toast(stage === 'grab' ? t(ERR_GRAB) : t((e && e.message) || ERR_SAVE));
-        try { console.warn('[janna-ext] save failed at ' + stage, e); } catch (x) { /* ignore */ }
+        toast(/^grab/.test(stage) ? t(ERR_GRAB) : t((e && e.message) || ERR_SAVE));
+        reportError(stage, e);
       });
   }
   function forEntry(id, fn) {
@@ -623,7 +780,7 @@
     closePicker();
     var folders = null, selectedId = loadJSON(LAST_KEY, null), creating = false;
     var ov = h('div',
-      'position:fixed;inset:0;z-index:2147483646;background:rgba(29,36,48,.45);display:flex;align-items:center;justify-content:center;' +
+      'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483646;background:rgba(29,36,48,.45);display:flex;align-items:center;justify-content:center;' +
       'font:17px/1.35 ' + LOOK.font + ';color:' + LOOK.text);
     ov.setAttribute('data-janna-ext', '1');
     var panel = h('div',
@@ -751,31 +908,44 @@
   }
 
   // ---- Scanning the chat ----------------------------------------------------
-  function scan() {
+  var stats = { scans: 0, rows: 0, detected: { photo: 0, video: 0, voice: 0 } };
+  function removeEntry(en) {
+    en.wrap.remove();
+    en.row.__jannaId = null;
+    if (en.debugBubble) en.debugBubble.style.outline = '';
+  }
+  var scan = guard('scan', function () {
     if (dead) return;
-    // Forget entries whose message left the page or was recycled for another message.
+    stats.scans++;
     tracked = tracked.filter(function (en) {
-      var alive = en.msgEl.isConnected && en.msgEl.getAttribute('data-id') === en.id && en.wrap.isConnected;
-      if (!alive) { en.wrap.remove(); en.msgEl.__jannaId = null; }
+      var alive = en.row.isConnected && en.wrap.isConnected && rowId(en.row) === en.id;
+      if (!alive) removeEntry(en);
       return alive;
     });
-    var msgs = document.querySelectorAll(WA.message);
-    for (var i = 0; i < msgs.length; i++) {
-      var msgEl = msgs[i];
-      var id = msgEl.getAttribute('data-id') || '';
-      if (!WA.messageIdRe.test(id)) continue;
-      if (msgEl.parentElement && msgEl.parentElement.closest(WA.message)) continue; // nested (quoted) data-id
-      if (msgEl.__jannaId === id) continue;
-      var kind = kindOf(msgEl);
-      if (!kind) continue;
-      var entry = { msgEl: msgEl, id: id, kind: kind };
-      msgEl.appendChild(makeButton(entry));
+    var rows = findRows();
+    stats.rows = rows.length;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      // (compare first: writing style on WhatsApp's nodes re-triggers our observer)
+      if (DEBUG && row.style.outline !== '2px dashed rgb(224, 138, 0)') row.style.outline = '2px dashed rgb(224, 138, 0)';
+      var id = rowId(row);
+      if (row.__jannaId === id) continue;
+      var found;
+      try { found = detect(row); } catch (e) { reportError('detect', e); continue; }
+      if (!found) continue;
+      var entry = { row: row, id: id, kind: found.kind, anchor: found.anchor, host: hostOf(row) };
+      makeButton(entry);
+      entry.host.appendChild(entry.wrap);
       if (busy[id]) paint(entry, 'busy');
-      msgEl.__jannaId = id;
+      row.__jannaId = id;
       tracked.push(entry);
+      stats.detected[found.kind]++;
     }
-    for (var j = 0; j < tracked.length; j++) place(tracked[j]);
-  }
+    for (var j = 0; j < tracked.length; j++) {
+      try { place(tracked[j]); } catch (e) { reportError('place', e); }
+    }
+    if (DEBUG) debugPanel();
+  });
   var scanQueued = false;
   function queueScan() {
     if (scanQueued || dead) return;
@@ -783,22 +953,117 @@
     setTimeout(function () { scanQueued = false; scan(); }, 250);
   }
   var mo = new MutationObserver(function (records) {
-    // Ignore changes that are only our own elements.
     for (var i = 0; i < records.length; i++) {
       var tg = records[i].target;
       if (!(tg.closest && tg.closest('[data-janna-ext]'))) { queueScan(); return; }
     }
   });
-  mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'data-id', 'data-icon'] });
-  // Images finishing loading / window resizes change bubble sizes without DOM mutations.
-  var placeTimer = setInterval(function () { for (var j = 0; j < tracked.length; j++) place(tracked[j]); }, 1500);
+  mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'data-id', 'data-icon', 'style'] });
+  var placeTimer = setInterval(guard('replace', function () {
+    for (var j = 0; j < tracked.length; j++) place(tracked[j]);
+  }), 1500);
   window.addEventListener('resize', queueScan);
   cleanups.push(function () {
     mo.disconnect();
     clearInterval(placeTimer);
     window.removeEventListener('resize', queueScan);
-    for (var k = 0; k < tracked.length; k++) { tracked[k].wrap.remove(); tracked[k].msgEl.__jannaId = null; }
+    for (var k = 0; k < tracked.length; k++) removeEntry(tracked[k]);
     tracked = [];
+    if (dbgEl) dbgEl.remove();
   });
+
+  // ---- Diagnostics: what the page looks like (no message text, ever) ---------
+  function scrub(s) {
+    // Phone numbers / ids → '#', long hex-ish ids → 'X', capped.
+    return String(s).replace(/\d/g, '#').replace(/[A-Za-z0-9]{12,}/g, 'X').slice(0, 120);
+  }
+  function shape(el, depth) {
+    // Tag, role, data-* attribute names, data-icon value, first 2 class names. No text.
+    var attrs = [];
+    for (var i = 0; i < el.attributes.length; i++) {
+      var n = el.attributes[i].name;
+      if (/^data-/.test(n) || n === 'role' || n === 'aria-label') attrs.push(n === 'data-icon' ? n + '=' + el.getAttribute(n) : n);
+    }
+    var cls = (el.getAttribute('class') || '').split(/\s+/).filter(Boolean).slice(0, 2).join('.');
+    var src = el.getAttribute('src') || '';
+    var s = el.tagName.toLowerCase() + (cls ? '.' + cls : '') + (attrs.length ? '[' + attrs.join(',') + ']' : '') +
+            (src ? '{src:' + src.split(':')[0] + '}' : '');
+    if (depth <= 0 || !el.children.length) return s;
+    var kids = [];
+    for (var k = 0; k < el.children.length && k < 6; k++) kids.push(shape(el.children[k], depth - 1));
+    return s + ' > (' + kids.join(' | ') + ')';
+  }
+  function countSel(sel) { try { return document.querySelectorAll(sel).length; } catch (e) { return 'err'; } }
+  function pageSummary() {
+    var pane = chatPane();
+    var icons = {}, iconEls = pane.querySelectorAll('[data-icon]');
+    for (var i = 0; i < iconEls.length && i < 3000; i++) icons[iconEls[i].getAttribute('data-icon')] = 1;
+    var ids = document.querySelectorAll('[data-id]'), idSamples = [];
+    for (var j = 0; j < ids.length && idSamples.length < 4; j++) idSamples.push(scrub(ids[j].getAttribute('data-id')));
+    var imgs = document.querySelectorAll('img'), imgSchemes = {};
+    for (var k = 0; k < imgs.length; k++) {
+      var sch = (imgs[k].getAttribute('src') || 'none').split(':')[0];
+      imgSchemes[sch] = (imgSchemes[sch] || 0) + 1;
+    }
+    var rows = findRows(), rowShapes = [];
+    for (var r = Math.max(0, rows.length - 3); r < rows.length; r++) rowShapes.push(shape(rows[r], 4).slice(0, 1500));
+    var waVersion = '';
+    try {
+      for (var q = 0; q < localStorage.length; q++) {
+        var key = localStorage.key(q);
+        if (/version/i.test(key)) waVersion += key + '=' + String(localStorage.getItem(key)).slice(0, 40) + '; ';
+      }
+    } catch (e) { /* ignore */ }
+    return {
+      chrome: (/Chrome\/([\d.]+)/.exec(navigator.userAgent) || [])[1] || '?',
+      waVersion: waVersion.slice(0, 300),
+      hasMain: !!document.getElementById('main'),
+      paneTag: pane === document.body ? 'body' : (pane.id ? '#' + pane.id : pane.getAttribute('role')),
+      rowStrategy: rowStrategy,
+      counts: {
+        dataId: ids.length, rows: rows.length,
+        messageIn: countSel('.message-in'), messageOut: countSel('.message-out'),
+        roleRow: countSel('[role="row"]'), roleApplication: countSel('[role="application"]'),
+        img: imgs.length, bgImage: countSel('[style*="background-image"]'),
+        video: countSel('video'), audio: countSel('audio'), slider: countSel('[role="slider"]'),
+        prePlain: countSel(WA.prePlain),
+      },
+      imgSchemes: imgSchemes,
+      detected: stats.detected,
+      tracked: tracked.length,
+      buttonsOnPage: countSel('[data-janna-ext] button'),
+      dataIcons: Object.keys(icons).slice(0, 120),
+      dataIdSamples: idSamples,
+      rowShapes: rowShapes,
+      errors: errorLog.slice(-10),
+      scans: stats.scans,
+    };
+  }
+  // One summary per load, once WhatsApp has had time to render a chat.
+  // Repeated once more later if nothing was found the first time.
+  var sumTimer1 = setTimeout(guard('summary', function () {
+    report('summary', pageSummary());
+  }), 20000);
+  var sumTimer2 = setTimeout(guard('summary2', function () {
+    if (!tracked.length) report('summary-still-nothing', pageSummary());
+  }), 120000);
+  cleanups.push(function () { clearTimeout(sumTimer1); clearTimeout(sumTimer2); });
+
+  // ---- Dev-only visual debug (localStorage 'janna-ext-debug' = '1') ----------
+  var dbgEl = null;
+  function debugPanel() {
+    if (!dbgEl) {
+      dbgEl = h('pre',
+        'position:fixed;top:8px;right:8px;z-index:2147483647;margin:0;padding:8px 10px;max-width:360px;max-height:50vh;overflow:auto;' +
+        'background:rgba(16,20,24,.9);color:#D1E7DD;font:11px/1.35 Consolas,monospace;border-radius:8px;white-space:pre-wrap');
+      dbgEl.setAttribute('data-janna-ext', '1');
+      document.body.appendChild(dbgEl);
+    }
+    dbgEl.textContent = 'janna-ext v' + VERSION + ' (debug)\nrows: ' + stats.rows + ' via ' + rowStrategy +
+      '\nbuttons: ' + tracked.length + '  photo/video/voice: ' + stats.detected.photo + '/' + stats.detected.video + '/' + stats.detected.voice +
+      '\nscans: ' + stats.scans + '\nerrors:\n' + errorLog.slice(-5).join('\n');
+  }
+
   scan();
+  } // main
 })();

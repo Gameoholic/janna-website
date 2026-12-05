@@ -1,9 +1,10 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import AdmZip from 'adm-zip';
 import { EXTENSION_DIR, PUBLIC_ORIGIN } from '../config';
-import { extTokenFor } from '../extAuth';
+import { deviceForExtToken, extTokenFor } from '../extAuth';
+import { appendExtDiag } from '../extDiag';
 import { COOKIE_DEVICE, findDeviceByToken } from '../auth';
 import { log } from '../log';
 
@@ -44,6 +45,33 @@ extRouter.get('/ext/main.js', (req, res) => {
       .split('__JANNA_EXT_TOKEN__').join(extToken)
       .split('__JANNA_ORIGIN__').join(origin)
   );
+});
+
+/**
+ * POST /ext/diag — the extension's self-report (extDiag.ts, shown in /dev).
+ * Sent as text/plain so it's a "simple" CORS request (no preflight), and
+ * accepted even without a valid token: a broken token is one of the things
+ * it needs to report. Size-capped and rate-limited; write-only.
+ */
+let diagWindowStart = 0;
+let diagCount = 0;
+extRouter.post('/ext/diag', express.text({ type: '*/*', limit: '32kb' }), (req, res) => {
+  if (req.headers.origin === 'https://web.whatsapp.com') {
+    res.set('Access-Control-Allow-Origin', 'https://web.whatsapp.com');
+    res.set('Vary', 'Origin');
+  }
+  const t = Date.now();
+  if (t - diagWindowStart > 3600_000) {
+    diagWindowStart = t;
+    diagCount = 0;
+  }
+  if (++diagCount > 120) {
+    res.status(429).end();
+    return;
+  }
+  const token = String(req.query.t || '');
+  appendExtDiag(typeof req.body === 'string' ? req.body : '', !!(token && deviceForExtToken(token)), String(req.headers['user-agent'] || ''));
+  res.status(204).end();
 });
 
 extRouter.get('/ext/shell.zip', (_req, res) => {

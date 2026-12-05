@@ -51,7 +51,7 @@ export function extTokenFor(deviceId: string): string {
   return `${deviceId}.${day}.${sign(deviceId, day)}`;
 }
 
-function deviceForExtToken(raw: string): DeviceRow | undefined {
+export function deviceForExtToken(raw: string): DeviceRow | undefined {
   const parts = raw.split('.');
   if (parts.length !== 3) return undefined;
   const [deviceId, dayStr, sig] = parts;
