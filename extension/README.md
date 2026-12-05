@@ -1,6 +1,41 @@
-# Chrome extension (step 1: dummy)
+# Chrome extension
 
 For her Windows 7 PC, Chrome ~109. Plan: `docs/EXTENSION.md`.
+
+## Step 2: «В приложение» on WhatsApp media
+
+All in `remote/main.js`, **no shell change**. Styling is the `LOOK` block; every
+WhatsApp selector is in the `WA` block.
+
+- **Upload auth:** the code runs inside web.whatsapp.com, so its requests to her
+  server are cross-origin and her SameSite=Lax cookie isn't sent. Instead the
+  server bakes a per-device token into `/ext/main.js` (only when the cookie came
+  with the shell's fetch), valid today and yesterday (`server/src/extAuth.ts`).
+  It's sent as `X-Janna-Ext`. CORS is open for `https://web.whatsapp.com` on a
+  small allowlist only (folder list, new folder, upload, chunked upload). The
+  token rotates daily, so the shell re-injects once a day.
+- **Picker:** a minimal copy of `web/src/shared/Picker`, not an iframe (her
+  cookie wouldn't reach a third-party iframe, and WhatsApp's CSP may block it).
+  Her last folder is preselected, so each file is 2 taps.
+- **Bytes:** read from what WhatsApp already decrypted in the page (`blob:`
+  URLs; the isolated world shares the page origin). Photo: opens the viewer for
+  a moment to get the full-size image (fallback: the bubble's blob). Video: opens
+  the viewer and takes the `<video>` blob. Voice: starts playback, takes the
+  `<audio>` blob, stops it. If WhatsApp hasn't downloaded the media yet, it
+  presses WhatsApp's own download arrow first.
+- **Fragility:** the `WA` selectors (data-id, data-icon names, aria-labels) are
+  reverse-engineered and untested on the live page. Most likely to fail: voice
+  (if WhatsApp plays audio without an `<audio>` in the DOM) and video (if the
+  viewer streams through MediaSource, whose blob can't be fetched). A failure
+  shows a red «!» and a Russian message; nothing is half-saved. Debug: DevTools
+  console on WhatsApp, look for `[janna-ext]`.
+- **Robust fallback:** what the maintained WhatSave extension does: WhatsApp's
+  own internals in the page world (wa-js, `msg.downloadMedia()`). That needs a
+  shell change (a page-world script), so one manual reinstall.
+- Saved state is remembered per message (WhatsApp's localStorage), so a second
+  tap says «Уже сохранено в …» instead of saving twice.
+
+## Step 1: the dummy
 
 ## How it updates itself
 

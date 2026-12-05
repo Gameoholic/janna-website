@@ -2,7 +2,8 @@ import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import AdmZip from 'adm-zip';
-import { EXTENSION_DIR } from '../config';
+import { EXTENSION_DIR, PUBLIC_ORIGIN } from '../config';
+import { extTokenFor } from '../extAuth';
 import { COOKIE_DEVICE, findDeviceByToken } from '../auth';
 import { log } from '../log';
 
@@ -31,9 +32,18 @@ extRouter.get('/ext/main.js', (req, res) => {
     return;
   }
   const raw = req.cookies?.[COOKIE_DEVICE];
-  const deviceOk = !!(raw && findDeviceByToken(raw));
+  const device = raw ? findDeviceByToken(raw) : undefined;
+  // The token changes once a day, so the shell re-injects once a day.
+  const extToken = device ? extTokenFor(device.id) : '';
+  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol;
+  const origin = PUBLIC_ORIGIN || `${proto}://${req.get('host')}`;
   res.set('Cache-Control', 'no-store');
-  res.type('application/javascript').send(src.split('__JANNA_DEVICE__').join(deviceOk ? 'true' : 'false'));
+  res.type('application/javascript').send(
+    src
+      .split('__JANNA_DEVICE__').join(device ? 'true' : 'false')
+      .split('__JANNA_EXT_TOKEN__').join(extToken)
+      .split('__JANNA_ORIGIN__').join(origin)
+  );
 });
 
 extRouter.get('/ext/shell.zip', (_req, res) => {

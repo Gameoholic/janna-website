@@ -18,10 +18,13 @@ Daniel wants one touch, plus room for more QOL features later.
 ## The order
 - [x] 1. Bare-bones dummy: the shell plus remote-loaded logic that puts a test button on
   WhatsApp Web. Proves install, update and the developer-mode warning on her real PC.
-- [ ] 2. WhatsApp Web media → her app (folder choice decided in this step)
+- [~] 2. WhatsApp Web media → her app. Built (variant C: round blue icon beside each photo,
+  video and voice bubble; picker each time with her last folder preselected). Not yet
+  verified on her PC. See extension/README.md "Step 2".
 - [ ] 3. YouTube → her app (server-side download by link)
 - [ ] Later: more QOL features
 
 ## Open
-- Where files land: a picker each time, or one inbox folder. Proposed default: the shared
-  Picker, same as Файлы.
+- If taking the bytes from WhatsApp's page (DOM blob URLs) proves unreliable on her PC: one
+  shell change that adds a page-world bridge (the WhatSave / wa-js route, `msg.downloadMedia()`).
+  Needs one manual reinstall.
