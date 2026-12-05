@@ -26,6 +26,7 @@
  * /__mc/played (written here) and /__mc/c/<n> 1 MB pieces.
  */
 import { api } from './api';
+import { inNativeApp, nativeApp } from './nativeApp';
 
 const MEDIA_PREFIX = 'janna-media-';
 const CHUNK = 1048576;
@@ -346,6 +347,9 @@ async function sendReport(): Promise<void> {
 
 /** Called once per page by AppShell, after the device check passes. */
 export function startMediaCache(): void {
+  // In the Android app the phone stores videos as real files itself
+  // (android/…/media/VideoStore.kt) — this cache would only duplicate them.
+  if (inNativeApp) return;
   if (started || !supported()) return;
   started = true;
   window.addEventListener('online', () => {
@@ -377,6 +381,10 @@ export function startMediaCache(): void {
  */
 export function notePlayed(src: string, fraction: () => number): void {
   const id = mediaIdFromSrc(src);
+  if (id && inNativeApp) {
+    nativeApp.notePlayed(id);
+    return;
+  }
   if (!id || !supported() || !policy.enabled) return;
   const knownSize = tooBigIds()[id];
   if (knownSize !== undefined && isTooBig(knownSize)) return;
@@ -396,5 +404,6 @@ export function notePlayed(src: string, fraction: () => number): void {
 /** The player for `src` went away; the filler keeps finishing it regardless. */
 export function noteClosed(src: string): void {
   const id = mediaIdFromSrc(src);
+  if (id && inNativeApp) nativeApp.noteClosed(id);
   if (id && current?.id === id) current = null;
 }

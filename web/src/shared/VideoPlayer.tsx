@@ -11,6 +11,7 @@ import { MenuItem, useMenu } from './ContextMenu';
 import { fmtDuration } from './russian';
 import { t } from './i18n';
 import { noteClosed, notePlayed } from './mediaCache';
+import { nativeApp } from './nativeApp';
 
 /** Cross-browser fullscreen bits — Chrome109/Win7 and Android Chrome both
  * support the standard API, but feature-detect anyway and hide the button
@@ -335,8 +336,10 @@ export function VideoPlayer(props: {
    */
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
   useEffect(() => {
+    // Android app: the WebView may lack the Wake Lock API; the app keeps the screen on itself.
+    nativeApp.keepScreenOn(playing);
     const nav = navigator as WakeLockNavigator;
-    if (!nav.wakeLock) return; // older browser: screen may sleep, nothing we can do
+    if (!nav.wakeLock) return () => nativeApp.keepScreenOn(false); // older browser: screen may sleep, nothing we can do
     let cancelled = false;
     const release = () => {
       const held = wakeLockRef.current;
@@ -358,6 +361,7 @@ export function VideoPlayer(props: {
     return () => {
       cancelled = true;
       release();
+      nativeApp.keepScreenOn(false);
     };
   }, [playing]);
 

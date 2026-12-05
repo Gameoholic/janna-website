@@ -76,6 +76,12 @@ behaviour by building, `npm start`, and driving the HTTP API end-to-end
 - **`web/public/sw.js`** — root-scoped service worker shared by all four apps:
   receives pushes, mirrors ring/stop to open windows, shells cache. Plain ES5-ish
   JS (must run on Chrome 109). Four `.webmanifest` files → four home icons.
+- **`android/`** — sideloaded Android app (Kotlin WebView shell, see
+  `android/README.md`). Loads the live site, so web changes need no new APK.
+  Stores played videos as files and serves `/api/media/<id>` itself; rings
+  reminders with real phone alarms from `/api/app/schedule` (no Web Push in a
+  WebView). Page side: `web/src/shared/nativeApp.ts` (no-op in a browser).
+  Build: `cd android; .gradlew.bat :app:dist` (JDK 17) → `android/dist/MoyDisk.apk`.
 - **SQLite metadata, binaries on disk** under `data/` (`DATA_DIR`). Never store
   media as DB blobs.
 
@@ -129,7 +135,10 @@ dev panel via a live-reload endpoint (no restart needed) — never shown to her.
 
 ## Explicit non-goals (don't build — Section 12)
 
-No account/login system, no multi-user, no backups, no native app/APK (pure
-PWA), no bulk WhatsApp import, no video features beyond keep-cuts +
+No account/login system, no multi-user, no backups, no Play Store app (the
+one native piece is the sideloaded Android wrapper in `android/` — an owner
+override of the original "pure PWA" rule, so videos survive the mamad's bad
+signal as real files; it loads the live site and adds nothing she has to
+manage), no bulk WhatsApp import, no video features beyond keep-cuts +
 pitch-preserved 0.6–0.9× speed, no date-based file search, no public browsing
 of storage, and lead-time settings are never shown to her.

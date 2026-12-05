@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Нет связи</title>
+<style>
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { font-family: system-ui, Roboto, sans-serif; background: #E9E3D2; color: #1D2430; margin: 0;
+         min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box; text-align: center; }
+  .wrap { max-width: 380px; width: 100%; }
+  h1 { font-size: 26px; margin: 0 0 12px; }
+  p { font-size: 19px; margin: 0 0 28px; }
+  button { font: inherit; font-size: 21px; font-weight: 600; width: 100%; min-height: 64px; border: 0; border-radius: 16px;
+           background: #B85C1E; color: #fff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Нет связи</h1>
+  <p>Проверьте интернет и попробуйте ещё раз.</p>
+  <button onclick="window.JannaAndroid ? JannaAndroid.retry() : history.back()">Попробовать ещё раз</button>
+</div>
+</body>
+</html>
