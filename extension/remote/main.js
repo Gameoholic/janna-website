@@ -4,7 +4,7 @@
 // the same tab (every update), so it tears down its previous copy first.
 (function () {
   // Bump this, deploy, and watch the badge change on her PC.
-  var VERSION = 1;
+  var VERSION = 2;
   // Replaced by the server: true when her device cookie came with the request.
   var DEVICE_OK = __JANNA_DEVICE__;
 
