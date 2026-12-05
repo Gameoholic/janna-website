@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Everything she sees is Russian. -->
+    <string name="app_name">Мой Диск</string>
+    <string name="channel_alarm">Будильник напоминаний</string>
+    <string name="channel_lead">Скоро напоминание</string>
+    <string name="alarm_title">⏰ Напоминание</string>
+    <string name="action_ok">OK</string>
+    <string name="action_snooze">Через 5 минут</string>
+</resources>

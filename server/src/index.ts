@@ -19,6 +19,7 @@ import { remindersRouter } from './routes/reminders';
 import { setupRouter } from './routes/setup';
 import { adminRouter } from './routes/admin';
 import { mediaCacheRouter } from './mediaCache';
+import { appRouter, assetLinksRouter } from './routes/app';
 import { ensureWhisperService } from './whisper';
 import { backfillPlaybackProxies } from './playbackProxy';
 import { log } from './log';
@@ -43,6 +44,7 @@ app.use(express.json({ limit: '2mb' }));
 // ---- Public surface: share pages + provisioning + hidden dev entry ----
 app.use(sharePublicRouter);
 app.use(setupRouter);
+app.use(assetLinksRouter);
 
 // ---- Developer-only API (admin cookie) ----
 app.use('/api/admin', adminAuth, adminRouter);
@@ -70,6 +72,7 @@ api.use(videoRouter);
 api.use(voiceRouter);
 api.use(remindersRouter);
 api.use(mediaCacheRouter);
+api.use(appRouter);
 app.use('/api', deviceAuth, api);
 
 // ---- Static frontends (the four apps + root chooser + dev panel) ----

@@ -1,0 +1,75 @@
+import { Router } from 'express';
+import { db } from '../db';
+import { alarmPayload, getLeadTimes, ReminderRow } from '../scheduler';
+import { now, ruDate, ruIn, ruTime } from '../util';
+
+/**
+ * What the Android app (android/) needs beyond the website's own API.
+ *
+ * Web Push doesn't exist inside an Android WebView, so the app can't be woken
+ * by the server the way the PWA is. Instead it asks for the whole upcoming
+ * schedule and sets real alarm-clock alarms on the phone (AlarmManager), which
+ * ring on time even when the app is closed, the phone is locked, or there is
+ * no signal at that moment (P9). Every string she sees is composed here, in
+ * Russian, exactly as the push notifications word them.
+ */
+export const appRouter = Router();
+
+appRouter.get('/app/schedule', (_req, res) => {
+  const nowMs = now();
+  const rows = db.prepare('SELECT * FROM reminders ORDER BY due_at ASC').all() as ReminderRow[];
+  const leads = getLeadTimes();
+  const alarms = [];
+  const heads = [];
+  for (const rem of rows) {
+    const payload = alarmPayload(rem);
+    const at = rem.status === 'snoozed' && rem.snooze_until ? rem.snooze_until : rem.due_at;
+    alarms.push({
+      ...payload,
+      at,
+      status: rem.status,
+      title: '⏰ Напоминание',
+      body: `${rem.text}\n${ruTime(rem.due_at)}`,
+    });
+    if (rem.status !== 'scheduled') continue;
+    for (const lead of leads) {
+      const leadAt = rem.due_at - lead;
+      // Same rule as the server's lead pushes (scheduler.ts): only when the
+      // reminder existed before the window opened, never in its last minute.
+      if (leadAt <= nowMs || leadAt < rem.created_at || rem.due_at <= leadAt + 60_000) continue;
+      heads.push({
+        id: rem.id,
+        at: leadAt,
+        title: `Скоро: ${rem.text}`,
+        body: `${ruIn(lead)} — ${ruDate(rem.due_at)}, ${ruTime(rem.due_at)}`,
+      });
+    }
+  }
+  res.json({ now: nowMs, alarms, leads: heads });
+});
+
+/**
+ * Android App Links: lets the phone open the one-time setup link
+ * (/setup/<code>) straight in the app instead of Chrome, so the app gets the
+ * device cookie (P7 — no login screen). The fingerprint is the app's release
+ * signing certificate (public information, see android/README.md).
+ */
+const ANDROID_PACKAGE = 'online.jannawebsite.app';
+const ANDROID_CERT_SHA256 = (
+  process.env.ANDROID_CERT_SHA256 ||
+  '15:C2:44:2C:14:08:27:96:5D:5A:68:1F:E9:4C:A8:9A:2F:0D:61:A7:FD:F4:29:EB:17:F3:80:D0:50:98:40:08'
+)
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+export const assetLinksRouter = Router();
+
+assetLinksRouter.get('/.well-known/assetlinks.json', (_req, res) => {
+  res.json([
+    {
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: { namespace: 'android_app', package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: ANDROID_CERT_SHA256 },
+    },
+  ]);
+});
