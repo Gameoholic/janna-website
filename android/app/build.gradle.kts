@@ -67,10 +67,11 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
 }
 
-// Also copy the signed APK to android/dist/MoyDisk.apk — the file to send her.
+// Also copy the signed APK to android/release/MoyDisk.apk. It is committed, so a
+// deploy serves it at /app.apk (server/src/routes/app.ts).
 tasks.register<Copy>("dist") {
     dependsOn("assembleRelease")
     from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
-    into(rootProject.layout.projectDirectory.dir("dist"))
+    into(rootProject.layout.projectDirectory.dir("release"))
     rename { "MoyDisk.apk" }
 }

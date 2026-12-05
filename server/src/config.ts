@@ -59,3 +59,8 @@ export const TIMEZONE = process.env.TZ_NAME || Intl.DateTimeFormat().resolvedOpt
 export const EXTENSION_DIR = process.env.EXTENSION_DIR
   ? path.resolve(process.env.EXTENSION_DIR)
   : path.join(ROOT, 'extension');
+
+/** The signed Android APK, committed so a deploy serves it at /app.apk. */
+export const APK_FILE = process.env.APK_FILE
+  ? path.resolve(process.env.APK_FILE)
+  : path.join(ROOT, 'android', 'release', 'MoyDisk.apk');

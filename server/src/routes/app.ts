@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import fs from 'fs';
+import { APK_FILE } from '../config';
 import { db } from '../db';
 import { alarmPayload, getLeadTimes, ReminderRow } from '../scheduler';
 import { now, ruDate, ruIn, ruTime } from '../util';
@@ -72,4 +74,19 @@ assetLinksRouter.get('/.well-known/assetlinks.json', (_req, res) => {
       target: { namespace: 'android_app', package_name: ANDROID_PACKAGE, sha256_cert_fingerprints: ANDROID_CERT_SHA256 },
     },
   ]);
+});
+
+/**
+ * GET /app.apk — the signed «Мой Диск» APK, so installing or updating is one
+ * tap on a link. Public on purpose: the APK holds no secrets, and it does
+ * nothing until a setup link connects the device.
+ */
+assetLinksRouter.get('/app.apk', (_req, res) => {
+  if (!fs.existsSync(APK_FILE)) {
+    res.status(404).type('text/plain; charset=utf-8').send('Приложение пока недоступно.');
+    return;
+  }
+  res.set('Cache-Control', 'no-store');
+  res.type('application/vnd.android.package-archive');
+  res.download(APK_FILE, 'MoyDisk.apk');
 });
