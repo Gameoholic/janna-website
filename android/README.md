@@ -39,10 +39,10 @@ APK is only needed when something in `android/` changes.
 
 ## Install on her phone (once)
 
-1. Build (below) and send `android/dist/MoyDisk.apk` over WhatsApp as a
-   document.
-2. On her phone she taps it → Android asks to allow installing from WhatsApp
-   («Разрешить из этого источника») → «Установить». (Play Protect may warn
+1. Send her the link `https://app.jannawebsite.online/app.apk` on WhatsApp
+   (the server serves the committed `android/release/MoyDisk.apk`).
+2. She taps it → the APK downloads → she taps the download → Android asks to
+   allow installing from Chrome («Разрешить из этого источника») → «Установить». (Play Protect may warn
    about an unknown developer: «Всё равно установить».)
 3. Open «Мой Диск». It shows «Это устройство ещё не подключено».
 4. In /dev create a setup link and send it to her on WhatsApp. She taps it →
@@ -67,10 +67,11 @@ $env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
 .\gradlew.bat :app:dist
 ```
 
-Output: `android/dist/MoyDisk.apk` (signed release; also at
-`app/build/outputs/apk/release/app-release.apk`). The versionCode is the build
-time, so every new APK installs over the old one — she taps the new file in
-WhatsApp → «Обновить». Her data, cookie and stored videos are kept.
+Output: `android/release/MoyDisk.apk` (signed release; also at
+`app/build/outputs/apk/release/app-release.apk`). It is committed: commit,
+push, «Pull & redeploy», and `/app.apk` serves the new one. The versionCode is
+the build time, so every new APK installs over the old one — she opens the
+same link again → «Обновить». Her data, cookie and stored videos are kept.
 
 Needs: JDK 17 (or 21), the Android SDK at
 `%LOCALAPPDATA%\Android\Sdk` (named in `android/local.properties`, not

@@ -6,6 +6,7 @@ keystore.properties
 *.jks
 *.keystore
 *.apk
+!release/MoyDisk.apk
 .idea/
 *.iml
 dist/
