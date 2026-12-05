@@ -22,7 +22,7 @@
 // stack. Never message text. Dev-only: localStorage 'janna-ext-debug' = '1'
 // on web.whatsapp.com outlines detected messages and shows live counts.
 (function () {
-  var VERSION = 4;
+  var VERSION = 5;
   // Replaced by the server (routes/ext.ts):
   var DEVICE_OK = __JANNA_DEVICE__;        // her device cookie came with the fetch
   var TOKEN = '__JANNA_EXT_TOKEN__';       // per-device API token, rotates daily (extAuth.ts)
@@ -96,7 +96,11 @@
     // 2) WhatsApp's long-standing message classes. 3) list rows in the open chat.
     rowFallbacks: ['.message-in, .message-out', '#main [role="row"]', '[role="application"] [role="row"]'],
     // data-icon names → kind. Matched against every data-icon in the row.
-    docIconRe: /^doc|document|pdf|^file/i,
+    docIconRe: /^doc|document|pdf|^file|attach/i,
+    // Documents: WhatsApp puts the file name in a title="…" attribute, and
+    // shows the size ("2 МБ", "340 kB") — used to tell documents from links.
+    fileTitleRe: /^[^\/\\@]{1,200}\.[A-Za-z0-9]{1,6}$/,
+    fileSizeRe: /\d\s?(Б|КБ|кБ|МБ|ГБ|B|KB|kB|MB|GB)(?![A-Za-zА-Яа-я])/,
     voiceIconRe: /audio|ptt|voice|mic/i,
     videoIconRe: /video|media-play|gif|play-video/i,
     voiceLabelRe: /голосов|аудио|voice|audio/i,
@@ -122,6 +126,7 @@
     'Фото': 'Photo',
     'Видео': 'Video',
     'Голосовое сообщение': 'Voice message',
+    'Файл': 'File',
     'Выберите папку': 'Choose a folder',
     'Закрыть': 'Close',
     'Загрузка…': 'Loading…',
@@ -321,10 +326,18 @@
     'audio/ogg': '.ogg', 'audio/mpeg': '.mp3', 'audio/mp4': '.m4a', 'audio/aac': '.m4a',
     'audio/amr': '.amr', 'audio/wav': '.wav', 'audio/webm': '.webm',
   };
-  var DEFAULT_EXT = { photo: '.jpg', video: '.mp4', voice: '.ogg' };
+  var DEFAULT_EXT = { photo: '.jpg', video: '.mp4', voice: '.ogg', document: '' };
   // Always Russian (these are her files, not UI): «Голосовое сообщение — Лена — 5 декабря 2026, 14.32.ogg»
-  var KIND_FILE = { photo: 'Фото', video: 'Видео', voice: 'Голосовое сообщение' };
+  var KIND_FILE = { photo: 'Фото', video: 'Видео', voice: 'Голосовое сообщение', document: 'Файл' };
+  function cleanName(s) { return String(s || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').trim().slice(0, 180); }
   function fileName(kind, msgEl, blob) {
+    // Documents keep the sender's original name (Cyrillic is fine: the server
+    // re-decodes multipart names, fixUploadName).
+    if (kind === 'document' && cleanName(blob.jannaName)) {
+      var orig = cleanName(blob.jannaName);
+      var t0 = (blob.type || '').split(';')[0].trim().toLowerCase();
+      return /\.[A-Za-z0-9]{1,6}$/.test(orig) ? orig : orig + (EXT[t0] || '');
+    }
     var info = messageInfo(msgEl);
     var d = info.date;
     var when = d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + ', ' + d.getHours() + '.' + pad(d.getMinutes());
@@ -419,9 +432,23 @@
     }
     return best;
   }
+  // A file name shown in the row (WhatsApp's title="name.ext" on documents).
+  function fileTitle(row) {
+    var els = row.querySelectorAll('[title]');
+    for (var i = 0; i < els.length; i++) {
+      var v = (els[i].getAttribute('title') || '').trim();
+      if (WA.fileTitleRe.test(v) && !/^https?:|^www\./i.test(v)) return { el: els[i], name: v };
+    }
+    return null;
+  }
   // → { kind, anchor } or null. anchor = an element inside the media, for placing the button.
   function detect(row) {
-    if (firstIcon(row, WA.docIconRe)) return null;
+    // Documents first (some document icons contain "audio"/"video" in their names).
+    var docIcon = firstIcon(row, WA.docIconRe);
+    var titled = fileTitle(row);
+    if (docIcon || (titled && (firstIcon(row, WA.downloadIconRe) || WA.fileSizeRe.test(row.textContent || '')))) {
+      if (docIcon || !row.querySelector('audio,video')) return { kind: 'document', anchor: (titled && titled.el) || docIcon };
+    }
     var vIcon = firstIcon(row, WA.voiceIconRe);
     var audio = row.querySelector('audio');
     if (vIcon || audio) return { kind: 'voice', anchor: vIcon || audio };
@@ -552,7 +579,50 @@
       });
     });
   }
-  var GRAB = { photo: grabPhoto, video: grabVideo, voice: grabVoice };
+  // Documents: WhatsApp's own download decrypts the file into a blob: URL
+  // and clicks an <a download="name.ext" href="blob:…">. We listen for that
+  // click (capture phase, on window), cancel the browser download, and take
+  // the blob instead — keeping WhatsApp's original file name.
+  // FRAGILE: only works if WhatsApp's anchor is attached to the document when
+  // clicked (a detached anchor's click never reaches window). If it isn't,
+  // the file lands in her Downloads as usual and we report it.
+  function grabDocument(row) {
+    var caught = null, handler;
+    var titled = fileTitle(row);
+    handler = function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a') : null;
+      if (!a || caught) return;
+      var href = a.getAttribute('href') || '';
+      if (!/^blob:/.test(href) || !a.hasAttribute('download')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      // Start reading at once: WhatsApp may revoke the URL right after the click.
+      caught = { blob: fetchBlob(href), name: a.getAttribute('download') || '' };
+    };
+    window.addEventListener('click', handler, true);
+    function finish() { window.removeEventListener('click', handler, true); }
+    var dl = firstIcon(row, WA.downloadIconRe);
+    var clickTarget = (titled && titled.el) || firstIcon(row, WA.docIconRe);
+    if (dl) clickEl(dl); else clickEl(clickTarget);
+    return waitFor(function () { return caught || (dl && !firstIcon(row, WA.downloadIconRe) ? 'downloaded' : null); }, 120000)
+      .then(function (r) {
+        // The arrow only fetched it into WhatsApp's cache: now ask WhatsApp to "open/save" it.
+        if (r === 'downloaded' && !caught) {
+          clickEl(clickTarget);
+          return waitFor(function () { return caught; }, 15000);
+        }
+        return caught;
+      })
+      .then(function (c) {
+        finish();
+        if (!c) throw new Error('document: WhatsApp download not intercepted (arrow ' + (dl ? 'present' : 'absent') + ')');
+        return c.blob.then(function (b) {
+          b.jannaName = c.name || (titled && titled.name) || '';
+          return b;
+        });
+      }, function (e) { finish(); throw e; });
+  }
+  var GRAB = { photo: grabPhoto, video: grabVideo, voice: grabVoice, document: grabDocument };
 
   // ---- Placement: beside the bubble, inside the full-width row ----------------
   var mainPane = null;
@@ -705,7 +775,7 @@
     }
   }
 
-  var KIND_UI = { photo: 'Фото', video: 'Видео', voice: 'Голосовое сообщение' };
+  var KIND_UI = { photo: 'Фото', video: 'Видео', voice: 'Голосовое сообщение', document: 'Файл' };
 
   function onTap(entry) {
     if (entry.state === 'busy' || busy[entry.id]) { toast(t('Файл ещё сохраняется, подождите.')); return; }
@@ -908,7 +978,7 @@
   }
 
   // ---- Scanning the chat ----------------------------------------------------
-  var stats = { scans: 0, rows: 0, detected: { photo: 0, video: 0, voice: 0 } };
+  var stats = { scans: 0, rows: 0, detected: { photo: 0, video: 0, voice: 0, document: 0 } };
   function removeEntry(en) {
     en.wrap.remove();
     en.row.__jannaId = null;
@@ -993,6 +1063,12 @@
     for (var k = 0; k < el.children.length && k < 6; k++) kids.push(shape(el.children[k], depth - 1));
     return s + ' > (' + kids.join(' | ') + ')';
   }
+  // How many title="name.ext" the chat has (counts only; names are never sent).
+  function countFileTitles() {
+    var n = 0, els = chatPane().querySelectorAll('[title]');
+    for (var i = 0; i < els.length; i++) if (WA.fileTitleRe.test((els[i].getAttribute('title') || '').trim())) n++;
+    return n;
+  }
   function countSel(sel) { try { return document.querySelectorAll(sel).length; } catch (e) { return 'err'; } }
   function pageSummary() {
     var pane = chatPane();
@@ -1027,6 +1103,7 @@
         img: imgs.length, bgImage: countSel('[style*="background-image"]'),
         video: countSel('video'), audio: countSel('audio'), slider: countSel('[role="slider"]'),
         prePlain: countSel(WA.prePlain),
+        fileTitles: countFileTitles(),
       },
       imgSchemes: imgSchemes,
       detected: stats.detected,
@@ -1060,7 +1137,8 @@
       document.body.appendChild(dbgEl);
     }
     dbgEl.textContent = 'janna-ext v' + VERSION + ' (debug)\nrows: ' + stats.rows + ' via ' + rowStrategy +
-      '\nbuttons: ' + tracked.length + '  photo/video/voice: ' + stats.detected.photo + '/' + stats.detected.video + '/' + stats.detected.voice +
+      '\nbuttons: ' + tracked.length + '  photo/video/voice/doc: ' + stats.detected.photo + '/' + stats.detected.video + '/' +
+      stats.detected.voice + '/' + stats.detected.document +
       '\nscans: ' + stats.scans + '\nerrors:\n' + errorLog.slice(-5).join('\n');
   }
 
