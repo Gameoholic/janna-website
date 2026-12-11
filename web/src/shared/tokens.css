@@ -545,6 +545,21 @@ h2 { font-size: 21px; }
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
   pointer-events: none;
 }
+/* On a touchscreen the 10px track was too thin to grab — her finger (and mine)
+   kept landing just off it, so scrubbing was flaky. Give touch devices a taller
+   bar and an invisible hit area reaching well above and below it, so a tap
+   anywhere near the line still grabs the seek. Desktop (mouse) is untouched. */
+@media (pointer: coarse) {
+  .seek-track { height: 14px; }
+  .seek-track::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -16px;
+    bottom: -16px;
+  }
+}
 
 /* ---------- Overlaid video controls (YouTube/WhatsApp-style, always visible) ---------- */
 
