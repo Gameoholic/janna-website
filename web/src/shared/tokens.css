@@ -37,6 +37,23 @@ body.app-reminders { --accent: #C6373C; --accent-rgb: 198, 55, 60; --accent-soft
 input, textarea, [contenteditable]:not([contenteditable="false"]),
 [contenteditable]:not([contenteditable="false"]) * { caret-color: auto; }
 
+/* She never needs to select text or get the "Copy / Select all" menu — e.g.
+   hovering a video's timestamp popped it up. Kill selection and the long-press
+   callout everywhere, then allow both only where she actually types. */
+* {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+input, textarea, [contenteditable]:not([contenteditable="false"]),
+[contenteditable]:not([contenteditable="false"]) * {
+  -webkit-user-select: text;
+  -moz-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 html, body { margin: 0; padding: 0; min-height: 100%; }
 
 /* Mobile Firefox (and some mobile Chrome builds) silently inflate text size
