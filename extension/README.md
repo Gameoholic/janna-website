@@ -32,6 +32,13 @@ WhatsApp selector is in the `WA` block.
 - **Robust fallback:** what the maintained WhatSave extension does: WhatsApp's
   own internals in the page world (wa-js, `msg.downloadMedia()`). That needs a
   shell change (a page-world script), so one manual reinstall.
+- **Documents** (files sent as attachments: mp3, mpeg, pdf, anything): detected
+  by a document `data-icon` or a `title="name.ext"` plus WhatsApp's download
+  arrow / size text. Bytes: we press WhatsApp's own download, catch its
+  `<a download href="blob:…">` click on window (capture), cancel the browser
+  download and take the blob, with WhatsApp's original file name. Fragile: if
+  WhatsApp clicks a detached anchor, we can't see it, the file goes to her
+  Downloads as before, and an `error` report says "not intercepted".
 - Saved state is remembered per message (WhatsApp's localStorage), so a second
   tap says «Уже сохранено в …» instead of saving twice.
 

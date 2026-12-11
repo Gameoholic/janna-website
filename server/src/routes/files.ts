@@ -42,6 +42,9 @@ const EXT_KINDS: Record<string, { kind: FileRow['kind']; mime: string }> = {
   '.mkv': { kind: 'video', mime: 'video/x-matroska' },
   '.avi': { kind: 'video', mime: 'video/x-msvideo' },
   '.3gp': { kind: 'video', mime: 'video/3gpp' },
+  '.mpeg': { kind: 'video', mime: 'video/mpeg' },
+  '.mpg': { kind: 'video', mime: 'video/mpeg' },
+  '.wmv': { kind: 'video', mime: 'video/x-ms-wmv' },
   '.jpg': { kind: 'image', mime: 'image/jpeg' },
   '.jpeg': { kind: 'image', mime: 'image/jpeg' },
   '.png': { kind: 'image', mime: 'image/png' },
@@ -56,6 +59,8 @@ const EXT_KINDS: Record<string, { kind: FileRow['kind']; mime: string }> = {
   '.opus': { kind: 'audio', mime: 'audio/ogg' },
   '.wav': { kind: 'audio', mime: 'audio/wav' },
   '.amr': { kind: 'audio', mime: 'audio/amr' },
+  '.wma': { kind: 'audio', mime: 'audio/x-ms-wma' },
+  '.flac': { kind: 'audio', mime: 'audio/flac' },
 };
 
 export function kindOf(name: string): { kind: FileRow['kind']; mime: string } {
