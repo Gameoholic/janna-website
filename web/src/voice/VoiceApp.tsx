@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../shared/api';
 import { ConfirmDialog, showToast, TopBar, copyText, useIsPhone } from '../shared/ui';
 import { ShareChooser } from '../shared/ShareSheet';
-import { IconCopy, IconMic, IconShare, IconStop } from '../shared/icons';
+import { IconMic, IconShare, IconStop } from '../shared/icons';
 import { t } from '../shared/i18n';
 
 interface VoiceJob {
@@ -184,22 +184,20 @@ export function VoiceApp() {
           <button
             className="btn btn-primary btn-big"
             disabled={!text.trim()}
-            onClick={() => void copyText(text).then((ok) => showToast(ok ? t('Скопировано.') : t('Не получилось скопировать.')))}
+            // One native share button, no separate copy. Phone: the same fixed
+            // WhatsApp / Почта / Другое приложение list as Файлы, so the app she
+            // wants is never buried in Android's own ranking. Desktop: the system
+            // share sheet, falling back to copy where the browser has no share.
+            onClick={() =>
+              isPhone
+                ? setSheetOpen(true)
+                : canShare
+                  ? void navigator.share({ text }).catch(() => {})
+                  : void copyText(text).then((ok) => showToast(ok ? t('Скопировано.') : t('Не получилось скопировать.')))
+            }
           >
-            <IconCopy size={22} /> {t('Копировать')}
+            <IconShare size={22} /> {t('Поделиться')}
           </button>
-          {canShare ? (
-            <button
-              className="btn btn-soft btn-big"
-              disabled={!text.trim()}
-              // Phone: the same fixed WhatsApp / Почта / Другое приложение
-              // list as Файлы, so the app she wants is never buried in
-              // Android's own ranking. Desktop keeps the plain system sheet.
-              onClick={() => (isPhone ? setSheetOpen(true) : void navigator.share({ text }).catch(() => {}))}
-            >
-              <IconShare size={22} /> {t('Поделиться')}
-            </button>
-          ) : null}
         </div>
         <button className="btn btn-ghost btn-block voice-clear" disabled={!text.trim()} onClick={() => setResetConfirm(true)}>
           {t('Очистить')}
