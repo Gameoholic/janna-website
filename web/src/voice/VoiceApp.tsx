@@ -180,10 +180,18 @@ export function VoiceApp() {
 
         <div className="row-wrap voice-actions">
           {isPhone ? (
-            // Phone: the fixed WhatsApp / Почта / Другое приложение list, same
-            // as Файлы, so the app she wants is never buried in Android's own
-            // ranking.
-            <button className="btn btn-primary btn-big" disabled={!text.trim()} onClick={() => setSheetOpen(true)}>
+            // Phone: the real OS share sheet (WhatsApp and everything else she
+            // has), via navigator.share. Only if her WebView has no share API
+            // do we fall back to our fixed WhatsApp / Почта / Другое list.
+            <button
+              className="btn btn-primary btn-big"
+              disabled={!text.trim()}
+              onClick={() =>
+                typeof navigator.share === 'function'
+                  ? void navigator.share({ text }).catch(() => {})
+                  : setSheetOpen(true)
+              }
+            >
               <IconShare size={22} /> {t('Поделиться')}
             </button>
           ) : (
