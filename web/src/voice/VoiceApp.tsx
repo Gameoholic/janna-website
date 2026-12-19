@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../shared/api';
 import { ConfirmDialog, showToast, TopBar, copyText, useIsPhone } from '../shared/ui';
 import { ShareChooser } from '../shared/ShareSheet';
-import { IconMic, IconShare, IconStop } from '../shared/icons';
+import { IconCopy, IconMic, IconShare, IconStop } from '../shared/icons';
 import { t } from '../shared/i18n';
 
 interface VoiceJob {
@@ -35,7 +35,6 @@ export function VoiceApp() {
   const [stage, setStage] = useState<Stage>('idle');
   const [text, setText] = useState(() => localStorage.getItem('voice_text') || '');
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [canShare, setCanShare] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const isPhone = useIsPhone();
@@ -51,7 +50,6 @@ export function VoiceApp() {
   }, [text]);
 
   useEffect(() => {
-    setCanShare(typeof navigator.share === 'function');
     return () => {
       if (elapsedTimerRef.current) window.clearInterval(elapsedTimerRef.current);
       if (pollTimerRef.current) window.clearInterval(pollTimerRef.current);
@@ -181,23 +179,23 @@ export function VoiceApp() {
         />
 
         <div className="row-wrap voice-actions">
-          <button
-            className="btn btn-primary btn-big"
-            disabled={!text.trim()}
-            // One native share button, no separate copy. Phone: the same fixed
-            // WhatsApp / Почта / Другое приложение list as Файлы, so the app she
-            // wants is never buried in Android's own ranking. Desktop: the system
-            // share sheet, falling back to copy where the browser has no share.
-            onClick={() =>
-              isPhone
-                ? setSheetOpen(true)
-                : canShare
-                  ? void navigator.share({ text }).catch(() => {})
-                  : void copyText(text).then((ok) => showToast(ok ? t('Скопировано.') : t('Не получилось скопировать.')))
-            }
-          >
-            <IconShare size={22} /> {t('Поделиться')}
-          </button>
+          {isPhone ? (
+            // Phone: the fixed WhatsApp / Почта / Другое приложение list, same
+            // as Файлы, so the app she wants is never buried in Android's own
+            // ranking.
+            <button className="btn btn-primary btn-big" disabled={!text.trim()} onClick={() => setSheetOpen(true)}>
+              <IconShare size={22} /> {t('Поделиться')}
+            </button>
+          ) : (
+            // Desktop (her Windows PC): plain copy to the clipboard.
+            <button
+              className="btn btn-primary btn-big"
+              disabled={!text.trim()}
+              onClick={() => void copyText(text).then((ok) => showToast(ok ? t('Скопировано.') : t('Не получилось скопировать.')))}
+            >
+              <IconCopy size={22} /> {t('Копировать')}
+            </button>
+          )}
         </div>
         <button className="btn btn-ghost btn-block voice-clear" disabled={!text.trim()} onClick={() => setResetConfirm(true)}>
           {t('Очистить')}
