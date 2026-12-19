@@ -4,6 +4,7 @@ import { ConfirmDialog, showToast, TopBar, copyText, useIsPhone } from '../share
 import { ShareChooser } from '../shared/ShareSheet';
 import { IconCopy, IconMic, IconShare, IconStop } from '../shared/icons';
 import { t } from '../shared/i18n';
+import { nativeShare } from '../shared/nativeApp';
 
 interface VoiceJob {
   id: string;
@@ -181,16 +182,16 @@ export function VoiceApp() {
         <div className="row-wrap voice-actions">
           {isPhone ? (
             // Phone: the real OS share sheet (WhatsApp and everything else she
-            // has), via navigator.share. Only if her WebView has no share API
-            // do we fall back to our fixed WhatsApp / Почта / Другое list.
+            // has), via navigator.share, or the Android app's bridge (a WebView
+            // has no navigator.share). Only with neither do we fall back to
+            // our fixed WhatsApp / Почта / Другое list.
             <button
               className="btn btn-primary btn-big"
               disabled={!text.trim()}
-              onClick={() =>
-                typeof navigator.share === 'function'
-                  ? void navigator.share({ text }).catch(() => {})
-                  : setSheetOpen(true)
-              }
+              onClick={() => {
+                if (typeof navigator.share === 'function') void navigator.share({ text }).catch(() => {});
+                else if (!nativeShare(text)) setSheetOpen(true);
+              }}
             >
               <IconShare size={22} /> {t('Поделиться')}
             </button>

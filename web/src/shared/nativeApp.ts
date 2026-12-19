@@ -24,6 +24,7 @@ interface JannaAndroid {
   installUpdate(): void;
   isSaved(id: string): boolean;
   localUrl?(id: string): string;
+  share?(text: string): void;
 }
 
 const bridge: JannaAndroid | null =
@@ -37,6 +38,17 @@ function call(fn: (b: JannaAndroid) => void): void {
     fn(bridge);
   } catch {
     /* an older app without this method — nothing to do */
+  }
+}
+
+/** Opens Android's share sheet. False outside the app, or in an app too old to have it. */
+export function nativeShare(text: string): boolean {
+  if (!bridge || typeof bridge.share !== 'function') return false;
+  try {
+    bridge.share(text);
+    return true;
+  } catch {
+    return false;
   }
 }
 

@@ -270,6 +270,12 @@ class MainActivity : Activity() {
         /** Where the player should load a saved video from (the phone's own server), or "" if it isn't saved. */
         @JavascriptInterface fun localUrl(id: String): String = LocalMediaServer.urlFor(applicationContext, id) ?: ""
 
+        /** Android's own share sheet for plain text: a WebView has no navigator.share. */
+        @JavascriptInterface fun share(text: String) = runOnUiThread {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            try { startActivity(Intent.createChooser(send, null)) } catch (_: Exception) { /* nothing to share with, or text too large for an intent */ }
+        }
+
         /** This APK's versionCode — the page compares it with /app.version. */
         @JavascriptInterface fun appVersion(): Int = BuildConfig.VERSION_CODE
 
